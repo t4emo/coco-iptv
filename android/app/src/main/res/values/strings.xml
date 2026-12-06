@@ -1,0 +1,77 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name" translatable="false">Coco IPTV</string>
+    <string name="title_activity_main" translatable="false">Coco IPTV</string>
+    <string name="package_name" translatable="false">io.github.t4emo.novaiptv</string>
+    <string name="custom_url_scheme" translatable="false">io.github.t4emo.novaiptv</string>
+
+    <!-- Textes de Coco IPTV : anglais par défaut, français dans values-fr. Le lecteur suit la langue de
+         l'application (option uiLang), pas seulement celle de l'appareil. -->
+    <string name="player_cast">Cast to another screen</string>
+    <string name="player_tracks">Audio and subtitles</string>
+    <string name="player_episodes">Episodes</string>
+    <string name="player_seasons">Seasons</string>
+    <string name="player_season">Season %1$d</string>
+    <string name="player_mute">Mute</string>
+    <string name="player_unmute">Unmute</string>
+    <string name="player_close">Close</string>
+    <string name="player_back10">Back 10 seconds</string>
+    <string name="player_forward10">Forward 10 seconds</string>
+    <string name="player_play_pause">Play / pause</string>
+    <string name="player_live">LIVE</string>
+    <string name="player_next">Next episode</string>
+    <string name="player_next_waiting">Next episode…</string>
+    <string name="player_prev_channel">Previous channel</string>
+    <string name="player_audio_delay">Audio delay</string>
+    <string name="player_sleep">Sleep timer</string>
+    <string name="player_sleep_off">Off</string>
+    <string name="player_sleep_in">Stops in %d min</string>
+    <string name="player_audio">Audio</string>
+    <string name="player_subtitles">Subtitles</string>
+    <string name="player_subs_off">Off</string>
+    <string name="player_subs_no_cast">Subtitles aren\'t shown on the TV while casting</string>
+    <string name="player_cast_to">Cast to</string>
+    <string name="player_this_device">This device</string>
+    <string name="player_playing_on">Playing on “%1$s”</string>
+    <string name="player_cast_stop">Stop casting</string>
+    <string name="player_brightness">Brightness</string>
+    <string name="player_cast_stopped">Casting stopped, playing on this device</string>
+    <string name="player_error_play">Unable to play this stream: it may be unavailable, or your subscription is already in use on another device.</string>
+    <string name="player_error_lost">Playback stopped: the connection to the server was lost.</string>
+    <string name="player_track">Track %1$d</string>
+    <string name="player_cc">Closed captions</string>
+    <string name="player_play_refused">Playback link refused</string>
+    <string name="cast_channel">Casting</string>
+    <string name="cast_title">Casting</string>
+    <string name="cast_text">On “%1$s”</string>
+    <string name="vault_bad_key">Invalid vault key</string>
+    <string name="vault_unreadable">Vault unreadable</string>
+    <string name="vault_missing_value">Missing value</string>
+    <string name="vault_unavailable">Vault unavailable</string>
+
+    <!-- noms des langues des pistes audio / sous-titres -->
+    <string name="lang_en">English</string>
+    <string name="lang_fr">French</string>
+    <string name="lang_de">German</string>
+    <string name="lang_es">Spanish</string>
+    <string name="lang_it">Italian</string>
+    <string name="lang_pt">Portuguese</string>
+    <string name="lang_nl">Dutch</string>
+    <string name="lang_ar">Arabic</string>
+    <string name="lang_tr">Turkish</string>
+    <string name="lang_ja">Japanese</string>
+    <string name="lang_ru">Russian</string>
+    <string name="lang_pl">Polish</string>
+    <string name="lang_zh">Chinese</string>
+    <string name="lang_ko">Korean</string>
+    <string name="lang_sv">Swedish</string>
+    <string name="lang_da">Danish</string>
+    <string name="lang_no">Norwegian</string>
+    <string name="lang_fi">Finnish</string>
+    <string name="lang_el">Greek</string>
+    <string name="lang_he">Hebrew</string>
+    <string name="lang_hi">Hindi</string>
+    <string name="lang_ro">Romanian</string>
+    <string name="lang_hu">Hungarian</string>
+    <string name="lang_cs">Czech</string>
+</resources>

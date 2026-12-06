@@ -1,0 +1,28 @@
+node_modules
+dist
+release
+vendor/mpv/*
+!vendor/mpv/.keep
+test-results
+playwright-report
+*.tsbuildinfo
+# clés, secrets et fichiers fabriqués : jamais dans le dépôt
+*.jks
+*.keystore
+*.p12
+*.pem
+.env
+.env.*
+A-COLLER-DANS-GITHUB.txt
+*.apk
+*.aab
+*.ipa
+build/ios/
+Payload/
+coverage/
+*.log
+.DS_Store
+# outils de Claude Code (copies de travail des agents)
+.claude/
+# captures du Microsoft Store (tools/store-screenshots), refaites à la demande
+build/store-screenshots/

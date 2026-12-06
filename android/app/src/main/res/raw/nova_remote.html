@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#07070c">
+<title>Coco IPTV</title>
+<style>
+  :root { --bg: #0a0806; --key: #1c1712; --key-2: #2a2018; --text: #f5f2ee; --muted: #9a9088; --accent: #a8703f; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 16px system-ui, -apple-system, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); user-select: none; -webkit-user-select: none; }
+  header { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 380px; }
+  .logo { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(135deg, #d4a373, #a8703f 45%, #7a4a2a); display: grid; place-items: center; font-weight: 800; color: #fff; }
+  .status { margin-left: auto; font-size: 13px; color: var(--muted); }
+  .status.err { color: #f87171; }
+  .tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: 100%; max-width: 380px; }
+  .tabs button { height: 44px; font-size: 13px; padding: 0 2px; }
+  .text { display: flex; gap: 8px; width: 100%; max-width: 380px; }
+  .text input { flex: 1; min-width: 0; height: 48px; border-radius: 12px; border: 1px solid #2c241c; background: #14100c; color: var(--text); font-size: 17px; padding: 0 14px; }
+  .text button { width: 56px; }
+  .pad { position: relative; width: min(300px, 82vw); aspect-ratio: 1; border-radius: 50%; background: var(--key); }
+  .pad button { position: absolute; background: none; border-radius: 0; font-size: 26px; color: var(--text); }
+  .pad .up { left: 33%; top: 0; width: 34%; height: 33%; }
+  .pad .down { left: 33%; bottom: 0; width: 34%; height: 33%; }
+  .pad .left { left: 0; top: 33%; width: 33%; height: 34%; }
+  .pad .right { right: 0; top: 33%; width: 33%; height: 34%; }
+  .pad .ok { left: 31%; top: 31%; width: 38%; height: 38%; border-radius: 50%; background: var(--key-2); font-size: 20px; font-weight: 700; }
+  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; max-width: 380px; }
+  .row .wide { grid-column: 1 / -1; }
+  button { height: 56px; border: 0; border-radius: 14px; background: var(--key); color: var(--text); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+  button:active, button.hit { background: var(--accent); color: #fff; }
+  svg { width: 26px; height: 26px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+</style>
+</head>
+<body>
+  <header><div class="logo">C</div><b>Coco IPTV</b><span class="status" id="status"></span></header>
+
+  <div class="tabs">
+    <button data-nav="home" id="t-home"></button>
+    <button data-nav="movies" id="t-movies"></button>
+    <button data-nav="series" id="t-series"></button>
+    <button data-nav="live" id="t-live"></button>
+    <button data-nav="search" id="t-search"></button>
+  </div>
+
+  <form class="text" id="form" autocomplete="off">
+    <input id="text" type="text" enterkeyhint="done" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button type="button" id="clear" aria-label="⌫"><svg viewBox="0 0 24 24"><path d="M21 5H8l-6 7 6 7h13z"/><path d="m16 9-6 6M10 9l6 6"/></svg></button>
+  </form>
+
+  <div class="pad">
+    <button class="up" data-c="up" aria-label="↑"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+    <button class="left" data-c="left" aria-label="←"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+    <button class="ok" data-c="ok">OK</button>
+    <button class="right" data-c="right" aria-label="→"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button class="down" data-c="down" aria-label="↓"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+  </div>
+
+  <div class="row">
+    <button data-c="back" id="back"></button>
+    <button data-c="play" aria-label="⏯"><svg viewBox="0 0 24 24"><path d="M6 5v14l8-7z"/><path d="M17 5v14M21 5v14"/></svg></button>
+    <button data-c="pagedown" id="page"></button>
+  </div>
+  <div class="row">
+    <button data-c="rew">−10 s</button>
+    <button data-c="pageup" id="pageup"></button>
+    <button data-c="ff">+10 s</button>
+  </div>
+  <div class="row">
+    <button class="wide" data-c="subs" id="subs"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4M7 11h10"/></svg> <span></span></button>
+  </div>
+
+<script>
+  // Télécommande de Coco IPTV sur le téléphone : servie par la box elle-même (NovaRemotePlugin.java), sur le Wi-Fi.
+  var fr = /^fr/i.test(navigator.language || '')
+  var T = fr
+    ? { home: 'Accueil', movies: 'Films', series: 'Séries', live: 'TV', search: 'Recherche', subs: 'Audio et sous-titres', back: 'Retour', page: 'Page ↓', pageup: 'Page ↑', ph: 'Écrire / rechercher…', ok: 'Connecté à la box', err: 'Box introuvable. Coco IPTV est-elle ouverte ?', bad: 'Code périmé, scanne à nouveau le QR code' }
+    : { home: 'Home', movies: 'Movies', series: 'Series', live: 'TV', search: 'Search', subs: 'Audio & subtitles', back: 'Back', page: 'Page ↓', pageup: 'Page ↑', ph: 'Type / search…', ok: 'Connected to the box', err: 'Box not found. Is Coco IPTV open?', bad: 'Expired code, scan the QR code again' }
+  document.documentElement.lang = fr ? 'fr' : 'en'
+  document.getElementById('back').textContent = T.back
+  ;['home', 'movies', 'series', 'live', 'search'].forEach(function (n) { document.getElementById('t-' + n).textContent = T[n] })
+  document.getElementById('page').textContent = T.page
+  document.querySelector('#subs span').textContent = T.subs
+  document.getElementById('pageup').textContent = T.pageup
+  var input = document.getElementById('text')
+  input.placeholder = T.ph
+  var k = new URLSearchParams(location.search).get('k') || ''
+  // pas « status » : ce nom global est réservé par le navigateur (window.status), l'élément y serait perdu
+  var statusEl = document.getElementById('status')
+  function show(res) {
+    if (res.ok) { statusEl.textContent = T.ok; statusEl.className = 'status' }
+    else { statusEl.textContent = res.status === 403 ? T.bad : T.err; statusEl.className = 'status err' }
+  }
+  function fail() { statusEl.textContent = T.err; statusEl.className = 'status err' }
+  function send(c) {
+    if (navigator.vibrate) navigator.vibrate(12)
+    fetch('/key?k=' + encodeURIComponent(k) + '&c=' + c, { cache: 'no-store' }).then(show, fail)
+  }
+  // appui maintenu sur une flèche : la touche se répète, comme sur la télécommande
+  var timer = null
+  function stopRepeat() { clearTimeout(timer); clearInterval(timer); timer = null }
+  document.querySelectorAll('[data-c]').forEach(function (b) {
+    var c = b.getAttribute('data-c')
+    var repeat = /^(up|down|left|right|rew|ff)$/.test(c)
+    b.addEventListener('pointerdown', function (e) {
+      e.preventDefault()
+      send(c)
+      if (repeat) timer = setTimeout(function () { timer = setInterval(function () { send(c) }, 140) }, 450)
+    })
+    ;['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { b.addEventListener(ev, stopRepeat) })
+  })
+  // onglets : la box ouvre directement cette rubrique
+  document.querySelectorAll('[data-nav]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (navigator.vibrate) navigator.vibrate(12)
+      fetch('/nav?k=' + encodeURIComponent(k) + '&to=' + b.getAttribute('data-nav'), { cache: 'no-store' }).then(show, fail)
+    })
+  })
+  // texte : envoyé pendant la frappe (le champ choisi sur la box se remplit en direct ; sinon la recherche s'ouvre)
+  var pending = null
+  function sendText() {
+    clearTimeout(pending)
+    pending = setTimeout(function () {
+      fetch('/text?k=' + encodeURIComponent(k), { method: 'POST', body: input.value, headers: { 'Content-Type': 'text/plain;charset=utf-8' } }).then(show, fail)
+    }, 250)
+  }
+  input.addEventListener('input', sendText)
+  document.getElementById('clear').addEventListener('click', function () { input.value = ''; sendText(); input.focus() })
+  document.getElementById('form').addEventListener('submit', function (e) { e.preventDefault(); input.blur() })
+  // premier contact : la box répond-elle ?
+  fetch('/key?k=' + encodeURIComponent(k) + '&c=none', { cache: 'no-store' }).then(function (r) { if (r.status !== 403) { statusEl.textContent = T.ok; statusEl.className = 'status' } else show(r) }, fail)
+</script>
+</body>
+</html>

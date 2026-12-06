@@ -1,0 +1,108 @@
+# Fabrique l'installateur Windows (Coco-IPTV-Setup-x.y.z.exe) avec mpv inclus, et le paquet du Microsoft Store
+# (Coco-IPTV-Store-x.y.z.appx, non signé : le Store le signe lui-même ; il ne s'installe pas en double-clic).
+# - À chaque étiquette « v… » (ex. v0.2.0) : l'installateur est publié dans une Release GitHub.
+# - Bouton « Run workflow » (onglet Actions) : l'installateur est disponible en pièce jointe du run.
+# Les tests automatiques passent une seule fois par version, dans la fabrication Android (et avant
+# l'étiquette avec npm run check) : ils ne sont pas relancés ici, pour économiser les minutes GitHub.
+name: Installateur Windows
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+# droits minimaux : seule la fabrication (qui publie la version) peut écrire dans le dépôt
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    timeout-minutes: 45 # une fabrication bloquée ne consomme pas des heures de minutes GitHub
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (empreinte figée)
+        with:
+          persist-credentials: false # le jeton GitHub ne reste pas dans .git/config pendant la fabrication
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 (empreinte figée)
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      # mpv pour Windows : version figée (builds recommandés par mpv.io, shinchiro/mpv-winbuild-cmake),
+      # vérifiée par son empreinte SHA-256. Le fournisseur ne garde ses versions qu'environ un mois :
+      # la première fabrication en dépose une copie dans la version « deps-mpv » de ce dépôt, réutilisée ensuite.
+      # Pour changer de version : modifier les trois valeurs ci-dessous.
+      - name: Récupérer mpv pour Windows
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MPV_TAG: '20261017'
+          MPV_FILE: 'mpv-x86_64-20261017-git-dde0671072.7z'
+          MPV_SHA256: '2821d9eef879215e99975fae9616e1777f5e3747168edd3a571c41e21b8abbbc'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $repo = $env:GITHUB_REPOSITORY
+          try { gh release download deps-mpv --repo $repo --pattern $env:MPV_FILE --output mpv.7z 2>&1 | Out-Null } catch {}
+          $mirrored = Test-Path mpv.7z
+          if (-not $mirrored) {
+            Write-Host "Copie absente : téléchargement depuis shinchiro ($env:MPV_TAG)"
+            Invoke-WebRequest -Uri "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/$env:MPV_TAG/$env:MPV_FILE" -OutFile mpv.7z
+          }
+          $hash = (Get-FileHash mpv.7z -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:MPV_SHA256) { throw "Empreinte de mpv inattendue : $hash" }
+          if (-not $mirrored) {
+            $exists = $true
+            try { gh release view deps-mpv --repo $repo 2>&1 | Out-Null; $exists = ($LASTEXITCODE -eq 0) } catch { $exists = $false }
+            if (-not $exists) {
+              gh release create deps-mpv --repo $repo --prerelease --title 'Dépendance : mpv pour Windows' `
+                --notes 'Copie vérifiée de mpv utilisée pour fabriquer l''installateur. Ce n''est pas une version de Coco IPTV.'
+            }
+            Copy-Item mpv.7z $env:MPV_FILE
+            gh release upload deps-mpv $env:MPV_FILE --repo $repo
+          }
+          7z x mpv.7z -ompv-extract -y | Out-Null
+          $exe = Get-ChildItem mpv-extract -Recurse -Filter mpv.exe | Select-Object -First 1
+          if (-not $exe) { throw 'mpv.exe absent de l''archive' }
+          New-Item -ItemType Directory -Force -Path vendor/mpv | Out-Null
+          Copy-Item $exe.FullName vendor/mpv/
+          Get-ChildItem $exe.DirectoryName -Filter *.dll | Copy-Item -Destination vendor/mpv/
+          & vendor/mpv/mpv.exe --version | Select-Object -First 1
+
+      - name: Construire l'installateur et le paquet du Store
+        run: npm run dist:win
+
+      # copie de secours dans le run : sans elle si le stockage GitHub est plein (la version publiée suffit)
+      - name: Joindre l'installateur au run
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (empreinte figée)
+        with:
+          name: Coco-IPTV-Windows
+          path: |
+            release/*.exe
+            release/*.appx
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Publier la version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # la version peut déjà avoir été créée par la fabrication iPad : on y ajoute alors l'installateur
+          $PSNativeCommandUseErrorActionPreference = $false
+          $exe = Get-ChildItem release -Filter 'Coco-IPTV-Setup-*.exe' | Select-Object -First 1
+          $appx = Get-ChildItem release -Filter 'Coco-IPTV-Store-*.appx' | Select-Object -First 1
+          if (-not $appx) { throw 'paquet du Store absent' }
+          $tag = $env:GITHUB_REF_NAME
+          gh release view $tag 2>&1 | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "Coco IPTV $tag" --notes-file .github/release-notes.md
+          }
+          gh release upload $tag $exe.FullName $appx.FullName --clobber

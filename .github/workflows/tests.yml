@@ -1,0 +1,54 @@
+# Tests automatiques (npm run check) : une fois par version, avant la fabrication Android, et pour les
+# propositions de changement. Plus à chaque envoi sur main : npm run check passe avant chaque étiquette,
+# et les minutes GitHub sont comptées.
+name: Tests
+
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # les tests remplacent Electron par un faux : inutile de télécharger l'application Electron
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (empreinte figée)
+        with:
+          persist-credentials: false # le jeton GitHub ne reste pas dans .git/config pendant la fabrication
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 (empreinte figée)
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Vérifier les types
+        run: npx tsc --noEmit -p .
+
+      - name: Tests de la logique
+        run: npx vitest run
+
+      - name: Installer le navigateur de test
+        run: npx playwright install --with-deps chromium
+
+      - name: Tests de l'interface (PC, iPad et box TV)
+        run: npx playwright test
+
+      - name: Rapport en cas d'échec
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (empreinte figée)
+        with:
+          name: rapport-tests
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

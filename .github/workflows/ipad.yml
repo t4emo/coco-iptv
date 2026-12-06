@@ -1,0 +1,112 @@
+# Fabrique l'application iPad (Coco-IPTV.ipa, non signée) sur un Mac virtuel.
+# La signature est faite au moment de l'installation par iloader ou SideStore, avec l'identifiant Apple de l'utilisateur.
+# Seulement à la demande (sur un dépôt privé, les minutes de Mac comptent 10 fois) :
+# bouton « Run workflow » (onglet Actions) en choisissant l'étiquette de la version (ex. v1.0.2) ;
+# le .ipa est alors ajouté à cette Release GitHub. Ou : gh workflow run ipad.yml --ref v1.0.2
+# Les tests ont déjà été passés par la fabrication Android de cette version.
+name: Application iPad
+
+on:
+  workflow_dispatch:
+
+# droits minimaux : seule la fabrication (qui publie la version) peut écrire dans le dépôt
+permissions:
+  contents: read
+
+jobs:
+  ipad:
+    permissions:
+      contents: write
+    runs-on: macos-latest
+    timeout-minutes: 40 # une fabrication bloquée ne consomme pas des heures de minutes GitHub
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (empreinte figée)
+        with:
+          persist-credentials: false # le jeton GitHub ne reste pas dans .git/config pendant la fabrication
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 (empreinte figée)
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      # VLC pour iPad (MobileVLCKit, publié par VideoLAN) : version figée, vérifiée par son empreinte SHA-256.
+      # Seule la partie iPad 64 bits est gardée (sans simulateur ni symboles) pour alléger l'application.
+      # Pour changer de version : modifier les deux valeurs ci-dessous.
+      - name: Récupérer VLC pour iPad
+        env:
+          VLC_FILE: MobileVLCKit-3.7.3-319ed2c0-79128878.tar.xz
+          VLC_SHA256: 0d04059906962ddc9a7bd1ebaa12e1f9ae85eb2466116a97a2f46886dd27a0a9
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o vlc.tar.xz "https://download.videolan.org/pub/cocoapods/prod/$VLC_FILE"
+          echo "$VLC_SHA256  vlc.tar.xz" | shasum -a 256 -c
+          tar -xJf vlc.tar.xz MobileVLCKit-binary/MobileVLCKit.xcframework
+          X=MobileVLCKit-binary/MobileVLCKit.xcframework
+          rm -rf "$X/ios-arm64_i386_x86_64-simulator" "$X/ios-arm64_armv7_armv7s/dSYMs"
+          B="$X/ios-arm64_armv7_armv7s/MobileVLCKit.framework/MobileVLCKit"
+          lipo "$B" -thin arm64 -output "$B.arm64" && mv "$B.arm64" "$B"
+          P="$X/Info.plist"
+          for i in 0 1; do
+            if [ "$(/usr/libexec/PlistBuddy -c "Print :AvailableLibraries:$i:SupportedPlatformVariant" "$P" 2>/dev/null)" = simulator ]; then
+              /usr/libexec/PlistBuddy -c "Delete :AvailableLibraries:$i" "$P"; break
+            fi
+          done
+          /usr/libexec/PlistBuddy -c "Delete :AvailableLibraries:0:DebugSymbolsPath" "$P"
+          /usr/libexec/PlistBuddy -c "Delete :AvailableLibraries:0:SupportedArchitectures" "$P"
+          /usr/libexec/PlistBuddy -c "Add :AvailableLibraries:0:SupportedArchitectures array" "$P"
+          /usr/libexec/PlistBuddy -c "Add :AvailableLibraries:0:SupportedArchitectures:0 string arm64" "$P"
+          mv "$X" ios/App/NovaVLC/
+          lipo -info ios/App/NovaVLC/MobileVLCKit.xcframework/*/MobileVLCKit.framework/MobileVLCKit
+          du -sh ios/App/NovaVLC/MobileVLCKit.xcframework
+
+      - name: Construire l'interface et la copier dans le projet iOS
+        run: |
+          npx vite build
+          npx cap sync ios
+
+      - name: Compiler l'application (sans signature)
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          # journal complet dans un fichier ; en cas d'échec, seules les lignes d'erreur sont affichées
+          if ! xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/ios \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > xcodebuild.log 2>&1; then
+            grep -E "error:|warning: .*(Nova|Player)" -A3 xcodebuild.log | head -n 80 || true
+            tail -n 5 xcodebuild.log
+            exit 1
+          fi
+          grep -E "warning: .*/ios/App/App/" xcodebuild.log | sort -u | head -n 40 || true
+          tail -n 3 xcodebuild.log
+
+      - name: Emballer en .ipa
+        run: |
+          APP=build/ios/Build/Products/Release-iphoneos/App.app
+          test -d "$APP" || { echo "App.app introuvable"; exit 1; }
+          test -d "$APP/Frameworks/MobileVLCKit.framework" || { echo "VLC absent de l'application"; exit 1; }
+          mkdir -p Payload && cp -R "$APP" Payload/
+          zip -qry Coco-IPTV.ipa Payload
+          ls -lh Coco-IPTV.ipa
+
+      # copie de secours dans le run : sans elle si le stockage GitHub est plein (la version publiée suffit)
+      - name: Joindre le .ipa au run
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (empreinte figée)
+        with:
+          name: Coco-IPTV-iPad
+          path: Coco-IPTV.ipa
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Publier dans la version
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Coco IPTV $TAG" --notes-file .github/release-notes.md || true  # créée en même temps par la fabrication Windows
+          gh release upload "$TAG" Coco-IPTV.ipa --clobber

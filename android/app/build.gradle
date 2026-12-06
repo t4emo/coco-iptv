@@ -1,0 +1,80 @@
+apply plugin: 'com.android.application'
+
+// numéro de version repris de package.json (ex. 0.9.0 → versionName « 0.9.0 », versionCode 900)
+def pkg = new groovy.json.JsonSlurper().parse(file('../../package.json'))
+def (verMajor, verMinor, verPatch) = pkg.version.tokenize('.').collect { it.replaceAll(/\D.*/, '') as int }
+
+android {
+    namespace = "io.github.t4emo.novaiptv"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "io.github.t4emo.novaiptv"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode verMajor * 10000 + verMinor * 100 + verPatch
+        versionName pkg.version
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    // bibliothèques natives (VLC) compressées dans l'APK : fichier deux fois plus léger à télécharger
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
+    // signature de la version publiée : clé de l'utilisateur, fournie par GitHub (secrets), jamais dans le dépôt.
+    // La même clé doit servir à chaque version, sinon Android refuse la mise à jour.
+    signingConfigs {
+        release {
+            def ks = System.getenv('ANDROID_KEYSTORE_FILE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias 'nova'
+                keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (System.getenv('ANDROID_KEYSTORE_FILE')) signingConfig signingConfigs.release
+            // box TV et téléphones (ARM) ; l'émulateur x86 utilise la version de test (debug)
+            ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    // VLC pour Android (VideoLAN, LGPL) : lit tout (MKV, AVI, direct .ts, HLS…), comme sur l'iPad
+    implementation 'org.videolan.android:libvlc-all:3.7.7'
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

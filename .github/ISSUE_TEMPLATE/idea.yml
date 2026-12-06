@@ -1,0 +1,28 @@
+name: Proposer une idée / Feature idea
+description: Une amélioration pour Coco IPTV / An improvement for Coco IPTV
+labels: [idée]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Votre idée / Your idea
+      description: Qu'aimeriez-vous pouvoir faire ? / What would you like to be able to do?
+    validations:
+      required: true
+  - type: dropdown
+    id: devices
+    attributes:
+      label: Sur quels appareils ? / On which devices?
+      multiple: true
+      options:
+        - Tous / All
+        - Windows
+        - Linux
+        - Android (téléphone, tablette / phone, tablet)
+        - Box Android TV / Android TV box
+        - iPad
+  - type: textarea
+    id: why
+    attributes:
+      label: Pourquoi ? / Why?
+      description: Un exemple concret, une autre app qui le fait… / A concrete example, another app that does it…

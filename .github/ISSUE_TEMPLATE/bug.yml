@@ -1,0 +1,56 @@
+name: Signaler un bug / Bug report
+description: Quelque chose ne marche pas dans Coco IPTV / Something doesn't work in Coco IPTV
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci ! Ne mettez **jamais** l'adresse de votre serveur, vos identifiants ni votre clé TMDB.
+        Coco IPTV ne fournit aucune chaîne : pour un problème de chaîne ou d'abonnement, contactez votre fournisseur IPTV.
+
+        Thanks! **Never** include your server address, credentials or TMDB key.
+        Coco IPTV provides no channels: for channel or subscription problems, contact your IPTV provider.
+  - type: input
+    id: version
+    attributes:
+      label: Version de Coco IPTV / Coco IPTV version
+      description: Réglages → À propos / Settings → About
+      placeholder: "1.1.9"
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Appareil / Device
+      options:
+        - Windows
+        - Linux
+        - Android (téléphone, tablette / phone, tablet)
+        - Box Android TV / Android TV box
+        - iPad
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Modèle et système / Model and system
+      placeholder: "Formuler Z10 Neo, Android 10 / Windows 11 / iPad Air, iPadOS 18"
+  - type: textarea
+    id: what
+    attributes:
+      label: Que se passe-t-il ? / What happens?
+      description: Et qu'est-ce que vous attendiez ? / And what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Comment le reproduire / How to reproduce
+      placeholder: |
+        1. Ouvrir Films / Open Movies
+        2. ...
+  - type: textarea
+    id: extra
+    attributes:
+      label: Captures, vidéo ou autre / Screenshots, video or anything else
+      description: Cachez vos identifiants sur les captures / Hide your credentials in screenshots

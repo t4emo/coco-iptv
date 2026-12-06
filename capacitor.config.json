@@ -1,0 +1,13 @@
+{
+  "appId": "io.github.t4emo.novaiptv",
+  "appName": "Coco IPTV",
+  "webDir": "dist",
+  "backgroundColor": "#0a0806",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0a0806"
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  }
+}
