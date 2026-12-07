@@ -229,7 +229,9 @@ export function episodeQueue(episodes?: Record<string, Episode[]>): Episode[] {
  *  Rien sur PC ni avec un seul épisode (le bouton n'aurait pas de sens). */
 export function playerEpisodes(queue: Episode[], platform: string): { id: string; season: number; label: string }[] | undefined {
   if ((platform !== 'android' && platform !== 'ios') || queue.length < 2) return undefined
-  return queue.map((x) => ({ id: String(x.id), season: Number(x.season) || 1, label: `${x.episode_num}. ${episodeTitle(x)}` }))
+  // numéro de saison venu du serveur : entier borné, 1 s'il est absent ou bizarre
+  const season = (v: unknown) => { const n = Math.trunc(Number(v)); return n >= 0 && n <= 9999 ? n : 1 }
+  return queue.map((x) => ({ id: String(x.id), season: season(x.season) || 1, label: `${x.episode_num}. ${episodeTitle(x)}` }))
 }
 
 /** Où reprendre une série après l'épisode `p` : le même épisode à sa position, ou le suivant s'il était fini

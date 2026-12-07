@@ -25,6 +25,13 @@ describe('liste « Épisodes » envoyée au lecteur', () => {
     }
   })
 
+  it('numéro de saison borné (le lecteur iPad planterait sur un nombre énorme)', () => {
+    const odd = [{ id: 'x1', episode_num: 1, season: '99999999999' }, { id: 'x2', episode_num: 2, season: '-3' }] as unknown as Episode[]
+    expect(playerEpisodes(odd, 'ios')!.map((e) => e.season)).toEqual([1, 1])
+    expect(vlc).toMatch(/Int32\(clamping: season\)/)
+    expect(apple).toMatch(/max\(0, min\(9999,/)
+  })
+
   it('rien sur PC, dans le navigateur, ni pour un seul épisode', () => {
     expect(playerEpisodes(queue, 'electron')).toBeUndefined()
     expect(playerEpisodes(queue, 'web')).toBeUndefined()

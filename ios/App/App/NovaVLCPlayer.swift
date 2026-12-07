@@ -31,7 +31,7 @@ func novaEpisodesMenu(_ episodes: [NovaEpisode], current: String, pick: @escapin
     guard seasons.count > 1 else { return actions(seasons.first ?? 1) }
     let currentSeason = episodes.first { $0.id == current }?.season
     return seasons.map { season in
-        UIMenu(title: String(format: L("season"), Int32(season)),
+        UIMenu(title: String(format: L("season"), Int32(clamping: season)),
                image: season == currentSeason ? UIImage(systemName: "checkmark") : nil,
                children: actions(season))
     }

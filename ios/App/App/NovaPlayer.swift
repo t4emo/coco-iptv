@@ -75,7 +75,8 @@ public class NovaPlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewControll
         let episodes: [NovaEpisode] = (call.getArray("episodes") ?? []).prefix(3000).compactMap { item in
             guard let o = item as? JSObject, let id = o["id"] as? String, !id.isEmpty, id.count <= 40 else { return nil }
             let raw = o["season"]
-            let season = (raw as? Int) ?? (raw as? NSNumber)?.intValue ?? 1
+            // numéro venu du serveur : borné (un nombre énorme ferait planter l'affichage)
+            let season = max(0, min(9999, (raw as? Int) ?? (raw as? NSNumber)?.intValue ?? 1))
             let label = String((o["label"] as? String ?? id).prefix(200))
             return NovaEpisode(id: id, season: season, label: label)
         }
