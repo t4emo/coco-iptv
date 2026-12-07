@@ -19,7 +19,7 @@ export interface NativePlayOptions {
   hasNext?: boolean
   /** épisode de série (bouton « Passer l'intro ») ; enchaînement automatique à la fin */
   episode?: boolean; autoNext?: boolean
-  /** Android : épisodes de la série, pour le bouton « Épisodes » (choix de la saison et de l'épisode) */
+  /** Android et iPad : épisodes de la série, pour le bouton « Épisodes » (choix de la saison et de l'épisode) */
   episodes?: PlayerEpisode[]; currentEpisode?: string
   /** langue des boutons et messages du lecteur (celle de l'interface) */
   uiLang: UiLang

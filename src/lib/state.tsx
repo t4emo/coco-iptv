@@ -8,7 +8,7 @@ import { searchKey } from './spatialNav'
 import { useHomeSync, type SyncStatus } from './useHomeSync'
 import { remoteLaunchOpen } from './remoteState'
 import { deviceLanguage, normalizeLang, NO_SUBS } from './langs'
-import { catLabel, episodeTitle, isAdult, listSignature, pruneProgress, resumeGroup, withoutAdult } from './utils'
+import { catLabel, episodeTitle, isAdult, listSignature, playerEpisodes, pruneProgress, resumeGroup, withoutAdult } from './utils'
 // « tx » : le nom « t » sert déjà à la cible de lecture plus bas
 import { t as tx, uiLanguage, type TKey } from './i18n'
 import type { Account, Catalog, Category, Episode, LiveStream, Progress, Route, SeriesItem, Settings, UserInfo } from '../types'
@@ -425,8 +425,8 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
       const label = `S${String(s).padStart(2, '0')} E${String(ep.episode_num).padStart(2, '0')}`
       const at = t.queue.findIndex((x) => x.id === ep.id)
       const hasNext = at >= 0 && at < t.queue.length - 1
-      // Android : toute la série, pour choisir une autre saison ou un autre épisode depuis le lecteur
-      const episodes = isAndroid ? t.queue.map((x) => ({ id: String(x.id), season: Number(x.season) || 1, label: `${x.episode_num}. ${episodeTitle(x)}` })) : undefined
+      // Android et iPad : toute la série, pour choisir une autre saison ou un autre épisode depuis le lecteur
+      const episodes = playerEpisodes(t.queue, api.platform)
       req = { accountId: account.id, kind: 'episode', streamId: ep.id, ext: ep.container_extension, title: t.series.name, startAt: t.startAt, key, sid, ui: { subtitle: `${label} · ${episodeTitle(ep)}`, hasNext, lang: uiLanguage(), episodes }, auto: t.auto }
       meta = { key, kind: 'episode', id: ep.id, title: t.series.name, subtitle: label, image: ep.info?.movie_image || t.series.cover, ext: ep.container_extension, seriesId: t.series.series_id, season: s, last: at >= 0 && at === t.queue.length - 1 }
     }
@@ -492,7 +492,7 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
       if (c.target.kind === 'episode' && (e.goto || e.next || (e.eof && settingsRef.current.autoNext))) {
         const { queue, episode, series } = c.target
         const i = queue.findIndex((x) => x.id === episode.id)
-        // épisode choisi dans le lecteur (Android), sinon le suivant
+        // épisode choisi dans le lecteur (Android et iPad), sinon le suivant
         const next = e.goto ? queue.find((x) => String(x.id) === e.goto) : queue[i + 1]
         // le lecteur (PC, iPad, Android) est resté ouvert et attend l'épisode : on l'envoie tout de suite
         if (next) { toast(tx('toast.nextEpisode')); play({ kind: 'episode', series, episode: next, queue, auto: true }) }

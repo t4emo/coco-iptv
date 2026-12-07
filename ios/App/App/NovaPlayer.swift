@@ -37,6 +37,11 @@ public class NovaPlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewControll
     private var reachedEnd = false
     private var readyToPlay = false
     private var nextRequested = false
+    /// lecteur d'Apple : bouton « Épisodes » posé par-dessus, masqué quelques secondes après le dernier toucher
+    private var episodesButton: UIButton?
+    private var episodesHideTimer: Timer?
+    /// épisode choisi avec ce bouton, signalé à la fermeture
+    private var gotoEpisode: String?
     private var nextButton: NovaNextPill?
     private var lastReport = Date.distantPast
     private var inPictureInPicture = false
@@ -66,6 +71,14 @@ public class NovaPlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewControll
         let subtitle = call.getString("subtitle") ?? ""
         let startAt = call.getDouble("startAt") ?? 0
         let newSid = call.getString("sid") ?? UUID().uuidString
+        // épisodes de la série (bouton « Épisodes ») : identifiant, saison et « 3. Titre », affichés comme du texte
+        let episodes: [NovaEpisode] = (call.getArray("episodes") ?? []).prefix(3000).compactMap { item in
+            guard let o = item as? JSObject, let id = o["id"] as? String, !id.isEmpty, id.count <= 40 else { return nil }
+            let raw = o["season"]
+            let season = (raw as? Int) ?? (raw as? NSNumber)?.intValue ?? 1
+            let label = String((o["label"] as? String ?? id).prefix(200))
+            return NovaEpisode(id: id, season: season, label: label)
+        }
         let options = NovaVLCPlayerController.Options(
             url: vlcUrl, title: title, subtitle: subtitle, startAt: startAt,
             live: call.getBool("live") ?? false,
@@ -73,7 +86,9 @@ public class NovaPlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewControll
             subtitleLanguages: call.getString("subtitleLanguages") ?? "none",
             hasNext: call.getBool("hasNext") ?? false,
             episode: call.getBool("episode") ?? false,
-            autoNext: call.getBool("autoNext") ?? true)
+            autoNext: call.getBool("autoNext") ?? true,
+            episodes: episodes,
+            currentEpisode: call.getString("currentEpisode") ?? "")
 
         DispatchQueue.main.async {
             NovaText.lang = uiLang  // textes des lecteurs (lus sur le fil principal)
@@ -142,7 +157,7 @@ public class NovaPlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewControll
         vc.onFinish = { [weak self] f in
             guard let self = self, self.sid == sid else { return }
             if let error = f.error { self.notifyListeners("error", data: ["sid": sid, "message": error]) }
-            self.emitExit(position: f.position, duration: f.duration, eof: f.eof, next: f.next)
+            self.emitExit(position: f.position, duration: f.duration, eof: f.eof, next: f.next, goto: f.goto)
         }
         vc.onClosed = { [weak self, weak vc] in
             guard let self = self, let vc = vc, self.vlc === vc else { return }
@@ -163,10 +178,13 @@ public class NovaPlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewControll
         presented.dismiss(animated: false) { host.present(vc, animated: true, completion: completion) }
     }
 
-    private func emitExit(position: Double, duration: Double, eof: Bool, next: Bool = false) {
+    /// goto : épisode choisi avec « Épisodes » ; l'application l'envoie aussitôt au lecteur
+    private func emitExit(position: Double, duration: Double, eof: Bool, next: Bool = false, goto: String? = nil) {
         guard !ended else { return }
         ended = true
-        notifyListeners("exit", data: ["sid": sid, "position": position, "duration": duration, "eof": eof, "next": next])
+        var data: [String: Any] = ["sid": sid, "position": position, "duration": duration, "eof": eof, "next": next]
+        if let goto = goto { data["goto"] = goto }
+        notifyListeners("exit", data: data)
     }
 
     // MARK: - Lecteur d'Apple
@@ -175,6 +193,7 @@ public class NovaPlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewControll
         reachedEnd = false
         readyToPlay = false
         nextRequested = false
+        gotoEpisode = nil
         inPictureInPicture = false
         let startAt = options.startAt
 
@@ -256,6 +275,21 @@ public class NovaPlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewControll
                 button.bottomAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.bottomAnchor, constant: -110),
             ])
         }
+        if options.hasEpisodes {
+            // séries : « Épisodes » en haut à droite, sous les commandes du lecteur d'Apple ; un toucher l'affiche
+            let button = makeEpisodesButton(options)
+            vc.view.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.trailingAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
+                button.topAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.topAnchor, constant: 76),
+            ])
+            let tap = UITapGestureRecognizer(target: self, action: #selector(appleViewTapped))
+            tap.cancelsTouchesInView = false
+            tap.delegate = self
+            vc.view.addGestureRecognizer(tap)
+            episodesButton = button
+            scheduleEpisodesHide()
+        }
 
         show(vc) {
             // avec une reprise, la lecture démarre après le saut (quand la vidéo est prête, voir plus haut)
@@ -301,6 +335,56 @@ public class NovaPlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewControll
         closeApple()
     }
 
+    private func makeEpisodesButton(_ options: NovaVLCPlayerController.Options) -> UIButton {
+        let button = UIButton(type: .system)
+        var c = UIButton.Configuration.filled()
+        c.title = L("episodes")
+        c.image = UIImage(systemName: "list.bullet")
+        c.imagePadding = 8
+        c.cornerStyle = .capsule
+        c.baseBackgroundColor = UIColor.black.withAlphaComponent(0.55)
+        c.baseForegroundColor = .white
+        button.configuration = c
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.showsMenuAsPrimaryAction = true
+        button.menu = UIMenu(children: novaEpisodesMenu(options.episodes, current: options.currentEpisode) { [weak self] id in
+            self?.appleEpisodeChosen(id)
+        })
+        return button
+    }
+
+    /// Toucher sur la vidéo : « Épisodes » apparaît ou disparaît, comme les commandes du lecteur d'Apple.
+    @objc private func appleViewTapped() {
+        guard let button = episodesButton else { return }
+        if button.alpha > 0 {
+            setEpisodesButton(visible: false)
+        } else {
+            setEpisodesButton(visible: true)
+            scheduleEpisodesHide()
+        }
+    }
+
+    private func setEpisodesButton(visible: Bool) {
+        guard let button = episodesButton else { return }
+        // au premier plan : les commandes du lecteur d'Apple ne le recouvrent pas
+        if visible { button.superview?.bringSubviewToFront(button) }
+        UIView.animate(withDuration: 0.25) { button.alpha = visible ? 1 : 0 }
+    }
+
+    private func scheduleEpisodesHide() {
+        episodesHideTimer?.invalidate()
+        episodesHideTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in
+            self?.setEpisodesButton(visible: false)
+        }
+    }
+
+    /// Un autre épisode choisi : ce lecteur se ferme et l'application lance l'épisode.
+    private func appleEpisodeChosen(_ id: String) {
+        guard player != nil else { return }
+        gotoEpisode = id
+        closeApple()
+    }
+
     /// Le lecteur d'Apple refuse le flux : avant le début de la lecture, on passe la main à VLC.
     private func appleFailed() {
         if !readyToPlay, let options = vlcOptions {
@@ -326,9 +410,10 @@ public class NovaPlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewControll
         let (position, duration) = appleTimes() ?? (0, 0)
         let eof = reachedEnd && error == nil
         let next = nextRequested && error == nil
+        let goto = error == nil ? gotoEpisode : nil
         releaseApple()
         if let error = error { notifyListeners("error", data: ["sid": sid, "message": error]) }
-        emitExit(position: position, duration: duration, eof: eof, next: next)
+        emitExit(position: position, duration: duration, eof: eof, next: next, goto: goto)
         releaseAudioSession()
     }
 
@@ -343,6 +428,11 @@ public class NovaPlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewControll
         player?.pause()
         controller?.player = nil  // ferme aussi l'image dans l'image si elle est ouverte
         nextButton = nil
+        episodesHideTimer?.invalidate()
+        episodesHideTimer = nil
+        episodesButton?.removeFromSuperview()
+        episodesButton = nil
+        gotoEpisode = nil
         player = nil
         controller = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -403,6 +493,19 @@ public class NovaPlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewControll
             return
         }
         host.present(playerViewController, animated: true) { completionHandler(true) }
+    }
+}
+
+/// Lecteur d'Apple : un toucher sur « Épisodes » va au bouton, les autres aussi aux commandes du lecteur.
+extension NovaPlayerPlugin: UIGestureRecognizerDelegate {
+    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let button = episodesButton, let view = touch.view else { return true }
+        return !view.isDescendant(of: button)
+    }
+
+    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                                  shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
     }
 }
 

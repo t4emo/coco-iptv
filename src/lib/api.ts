@@ -30,9 +30,9 @@ export interface PlayRequest {
 }
 /** Taille de l'interface : auto = suit la taille de la fenêtre ; scale = choix de l'utilisateur ; factor = zoom appliqué. */
 export interface DisplayPrefs { auto: boolean; scale: number; factor: number; source?: 'shortcut' | 'settings' | 'window' }
-/** Épisode proposé dans le choix « saison / épisode » du lecteur (Android). */
+/** Épisode proposé dans le choix « saison / épisode » du lecteur (Android et iPad). */
 export interface PlayerEpisode { id: string; season: number; label: string }
-/** goto : épisode choisi dans le lecteur (Android) ; le lecteur reste ouvert et l'attend. */
+/** goto : épisode choisi dans le lecteur (Android et iPad) ; le lecteur reste ouvert et l'attend. */
 export interface PlayerEvent { sid: string; key: string; position: number | null; duration: number | null; now?: boolean; eof?: boolean; next?: boolean; goto?: string; message?: string }
 type Unsub = () => void
 

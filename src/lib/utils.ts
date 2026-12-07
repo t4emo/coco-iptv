@@ -225,6 +225,13 @@ export function episodeQueue(episodes?: Record<string, Episode[]>): Episode[] {
   return seasons.flatMap((n) => (episodes?.[n] || []).map((e) => ({ ...e, season: e.season ?? n })))
 }
 
+/** Liste du bouton « Épisodes » des lecteurs (Android et iPad) : identifiant, saison et « 3. Titre ».
+ *  Rien sur PC ni avec un seul épisode (le bouton n'aurait pas de sens). */
+export function playerEpisodes(queue: Episode[], platform: string): { id: string; season: number; label: string }[] | undefined {
+  if ((platform !== 'android' && platform !== 'ios') || queue.length < 2) return undefined
+  return queue.map((x) => ({ id: String(x.id), season: Number(x.season) || 1, label: `${x.episode_num}. ${episodeTitle(x)}` }))
+}
+
 /** Où reprendre une série après l'épisode `p` : le même épisode à sa position, ou le suivant s'il était fini
  *  (95 % vus). null : épisode introuvable, ou dernier épisode fini. */
 export function resumePoint(queue: Episode[], p: Pick<Progress, 'id' | 'position' | 'duration'>): { ep: Episode; at: number } | null {

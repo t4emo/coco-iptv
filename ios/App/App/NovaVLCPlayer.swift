@@ -9,6 +9,34 @@ import MediaPlayer
 import MobileVLCKit
 import UIKit
 
+/// Épisode de la série, proposé par le bouton « Épisodes » (même choix que sur Android).
+struct NovaEpisode {
+    let id: String
+    let season: Int
+    let label: String
+}
+
+/// Menu « Épisodes » : un sous-menu par saison (la saison en cours cochée), ou directement les épisodes s'il n'y a
+/// qu'une saison ; l'épisode en cours est coché. Un autre épisode choisi appelle pick avec son identifiant.
+func novaEpisodesMenu(_ episodes: [NovaEpisode], current: String, pick: @escaping (String) -> Void) -> [UIMenuElement] {
+    var seasons: [Int] = []
+    for e in episodes where !seasons.contains(e.season) { seasons.append(e.season) }
+    func actions(_ season: Int) -> [UIMenuElement] {
+        episodes.filter { $0.season == season }.map { e in
+            UIAction(title: e.label, state: e.id == current ? .on : .off) { _ in
+                if e.id != current { pick(e.id) }
+            }
+        }
+    }
+    guard seasons.count > 1 else { return actions(seasons.first ?? 1) }
+    let currentSeason = episodes.first { $0.id == current }?.season
+    return seasons.map { season in
+        UIMenu(title: String(format: L("season"), Int32(season)),
+               image: season == currentSeason ? UIImage(systemName: "checkmark") : nil,
+               children: actions(season))
+    }
+}
+
 final class NovaVLCPlayerController: UIViewController, VLCMediaPlayerDelegate, UIGestureRecognizerDelegate {
     struct Options {
         var url: URL
@@ -24,6 +52,12 @@ final class NovaVLCPlayerController: UIViewController, VLCMediaPlayerDelegate, U
         var episode: Bool
         /// enchaîner tout seul à la fin de l'épisode (réglage de l'application)
         var autoNext: Bool
+        /// épisodes de la série (bouton « Épisodes ») et identifiant de celui en cours
+        var episodes: [NovaEpisode] = []
+        var currentEpisode = ""
+
+        /// au moins deux épisodes : le bouton « Épisodes » a un sens
+        var hasEpisodes: Bool { episode && !live && episodes.count > 1 }
     }
 
     /// Fin de lecture : position et durée en secondes, fin naturelle, épisode suivant demandé, erreur éventuelle.
@@ -33,6 +67,8 @@ final class NovaVLCPlayerController: UIViewController, VLCMediaPlayerDelegate, U
         var eof: Bool
         var next: Bool
         var error: String?
+        /// épisode choisi avec le bouton « Épisodes » (nil sinon) ; le lecteur reste ouvert et l'attend
+        var goto: String? = nil
     }
 
     /// position, durée (en secondes)
@@ -62,6 +98,9 @@ final class NovaVLCPlayerController: UIViewController, VLCMediaPlayerDelegate, U
     private let subtitleLabel = UILabel()
     private let closeButton = UIButton(type: .system)
     private let tracksButton = UIButton(type: .system)
+    private let episodesButton = UIButton(type: .system)
+    /// le titre s'arrête avant « Épisodes » quand ce bouton est affiché
+    private var titlesBeforeEpisodes: NSLayoutConstraint?
     private let muteButton = UIButton(type: .system)
     private let volumeView = CenteredVolumeView()
     private let nextButton = NovaNextPill()
@@ -292,6 +331,7 @@ final class NovaVLCPlayerController: UIViewController, VLCMediaPlayerDelegate, U
         controls.layer.addSublayer(bottomShade)
 
         for (button, name, size) in [(closeButton, "xmark", 20), (tracksButton, "captions.bubble", 22),
+                                     (episodesButton, "list.bullet", 20),
                                      (muteButton, "speaker.wave.2.fill", 20),
                                      (backButton, "gobackward.10", 34), (forwardButton, "goforward.10", 34),
                                      (playButton, "pause.fill", 52)] as [(UIButton, String, CGFloat)] {
@@ -313,6 +353,14 @@ final class NovaVLCPlayerController: UIViewController, VLCMediaPlayerDelegate, U
         tracksButton.showsMenuAsPrimaryAction = true
         tracksButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in
             done(self?.trackMenus() ?? [])
+        }])
+        // séries : choisir une autre saison ou un autre épisode sans quitter le lecteur
+        episodesButton.showsMenuAsPrimaryAction = true
+        episodesButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in
+            guard let self = self else { return done([]) }
+            done(novaEpisodesMenu(self.options.episodes, current: self.options.currentEpisode) { [weak self] id in
+                self?.episodeChosen(id)
+            })
         }])
         backButton.isHidden = options.live
         forwardButton.isHidden = options.live
@@ -338,6 +386,9 @@ final class NovaVLCPlayerController: UIViewController, VLCMediaPlayerDelegate, U
         // audio / sous-titres : en haut, à gauche du son
         tracksButton.backgroundColor = UIColor.white.withAlphaComponent(0.16)
         tracksButton.layer.cornerRadius = 22
+        // épisodes (séries) : à gauche d'audio / sous-titres
+        episodesButton.backgroundColor = UIColor.white.withAlphaComponent(0.16)
+        episodesButton.layer.cornerRadius = 22
         // en bas à droite : seulement « Épisode suivant »
         let right = UIStackView(arrangedSubviews: [nextButton])
         right.axis = .horizontal
@@ -413,6 +464,8 @@ final class NovaVLCPlayerController: UIViewController, VLCMediaPlayerDelegate, U
         view.addSubview(waitingLabel)
 
         let g = controls.safeAreaLayoutGuide
+        titlesBeforeEpisodes = titles.trailingAnchor.constraint(lessThanOrEqualTo: episodesButton.leadingAnchor, constant: -20)
+        updateEpisodesButton()
         NSLayoutConstraint.activate([
             // haut : titre à gauche ; audio / sous-titres, son puis fermer à droite
             closeButton.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -24),
@@ -438,6 +491,10 @@ final class NovaVLCPlayerController: UIViewController, VLCMediaPlayerDelegate, U
                                           constant: options.live ? -14 : -10),
             tracksButton.widthAnchor.constraint(equalToConstant: 44),
             tracksButton.heightAnchor.constraint(equalToConstant: 44),
+            episodesButton.trailingAnchor.constraint(equalTo: tracksButton.leadingAnchor, constant: -12),
+            episodesButton.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
+            episodesButton.widthAnchor.constraint(equalToConstant: 44),
+            episodesButton.heightAnchor.constraint(equalToConstant: 44),
             muteButton.widthAnchor.constraint(equalToConstant: 36),
             muteButton.heightAnchor.constraint(equalToConstant: 36),
             volumeView.widthAnchor.constraint(equalToConstant: 140),
@@ -622,10 +679,23 @@ final class NovaVLCPlayerController: UIViewController, VLCMediaPlayerDelegate, U
         }
     }
 
+    /// « Épisodes » affiché seulement pour une série d'au moins deux épisodes (revu à chaque épisode).
+    private func updateEpisodesButton() {
+        episodesButton.isHidden = !options.hasEpisodes
+        titlesBeforeEpisodes?.isActive = options.hasEpisodes
+    }
+
+    /// Un autre épisode choisi : cette vidéo se ferme, le lecteur reste ouvert et l'application lui envoie l'épisode.
+    private func episodeChosen(_ id: String) {
+        guard !finished, !waitingForNext else { return }
+        close(eof: false, error: nil, goto: id)
+    }
+
     /// Textes fixes dans la langue de l'application (remis à chaque épisode).
     private func applyTexts() {
         closeButton.accessibilityLabel = L("close")
         tracksButton.accessibilityLabel = L("tracks")
+        episodesButton.accessibilityLabel = L("episodes")
         livePill.text = "  " + L("live") + "  "
         waitingLabel.text = L("next_waiting")
         nextButton.previousChannel = options.live
@@ -995,7 +1065,7 @@ final class NovaVLCPlayerController: UIViewController, VLCMediaPlayerDelegate, U
     // MARK: - Fin et enchaînement
 
     /// Fin d'une vidéo. Pour un épisode suivi d'un autre, le lecteur reste ouvert : load() lance le suivant.
-    func close(eof: Bool, error: String?, next: Bool = false) {
+    func close(eof: Bool, error: String?, next: Bool = false, goto: String? = nil) {
         guard !finished else { return }
         finished = true
         hideTimer?.invalidate()
@@ -1003,11 +1073,13 @@ final class NovaVLCPlayerController: UIViewController, VLCMediaPlayerDelegate, U
         let duration = lastDuration, position = eof ? lastDuration : lastPosition
         player.delegate = nil
         player.stop()
-        let keepOpen = error == nil && options.hasNext && !options.live && (next || (eof && options.autoNext))
-            && presentingViewController != nil && !closedForGood
+        // épisode suivant, ou épisode choisi dans « Épisodes » : le lecteur reste ouvert et l'attend
+        // (même règle que sur Android ; « Épisodes » n'existe pas pour le direct)
+        let keepOpen = error == nil && presentingViewController != nil && !closedForGood
+            && (goto != nil || (options.hasNext && !options.live && (next || (eof && options.autoNext))))
         if keepOpen { beginWaitingForNext() }
         // signalé tout de suite (avec la vraie position), même si une autre lecture remplace celle-ci
-        onFinish?(Finish(position: position, duration: duration, eof: eof, next: next, error: error))
+        onFinish?(Finish(position: position, duration: duration, eof: eof, next: next, error: error, goto: goto))
         if !keepOpen { dismissForGood() }
     }
 
@@ -1059,6 +1131,7 @@ final class NovaVLCPlayerController: UIViewController, VLCMediaPlayerDelegate, U
         subtitleLabel.text = options.subtitle
         applyTexts()
         nextButton.isHidden = !options.hasNext
+        updateEpisodesButton()
         nextButton.fill = 0
         nextFloat.fill = 0
         slider.value = 0
@@ -1316,6 +1389,8 @@ enum NovaText {
             "next": "Épisode suivant",
             "next_waiting": "Épisode suivant…",
             "prev_channel": "Chaîne précédente",
+            "episodes": "Épisodes",
+            "season": "Saison %d",
             "audio_delay": "Décalage du son",
             "sleep": "Minuterie de veille",
             "sleep_off": "Désactivée",
@@ -1353,6 +1428,8 @@ enum NovaText {
             "next": "Next episode",
             "next_waiting": "Next episode…",
             "prev_channel": "Previous channel",
+            "episodes": "Episodes",
+            "season": "Season %d",
             "audio_delay": "Audio delay",
             "sleep": "Sleep timer",
             "sleep_off": "Off",
