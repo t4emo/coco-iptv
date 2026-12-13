@@ -134,6 +134,49 @@ export function formatBytes(n: number, lang: 'fr' | 'en' = 'fr'): string {
 export const downloadRatio = (x: Pick<DownloadItem, 'done' | 'size' | 'state'>) =>
   x.state === 'done' ? 1 : x.size > 0 ? Math.min(1, x.done / x.size) : 0
 
+/** Vitesse en octets par seconde, sur les dernières mesures (au moins 3 s d'écart), ou null si on ne sait pas encore. */
+export function downloadRate(samples: { t: number; done: number }[]): number | null {
+  if (samples.length < 2) return null
+  const a = samples[0]
+  const b = samples[samples.length - 1]
+  const dt = (b.t - a.t) / 1000
+  return dt >= 3 && b.done >= a.done ? (b.done - a.done) / dt : null
+}
+
+/** Temps restant lisible : « 1 h 26 », « 12 min », « < 1 min » (anglais : « 1 h 26 min »). */
+export function formatDuration(sec: number, lang: 'fr' | 'en' = 'fr'): string {
+  const m = Math.ceil(Math.max(0, sec) / 60)
+  if (m <= 1) return '< 1 min'
+  if (m < 60) return `${m} min`
+  const h = Math.floor(m / 60)
+  const r = String(m % 60).padStart(2, '0')
+  return lang === 'fr' ? `${h} h ${r}` : `${h} h ${r} min`
+}
+
+/** Vitesse et temps restant d'un téléchargement en cours, calculés ici (même chose sur PC, Android et iPad). */
+export function downloadSpeed(x: Pick<DownloadItem, 'id' | 'state' | 'done' | 'size'>): { rate: number; left: number | null } | null {
+  if (x.state !== 'running') return null
+  const rate = downloadRate(samples.get(x.id) || [])
+  if (!rate || rate <= 0) return null
+  return { rate, left: x.size > x.done ? (x.size - x.done) / rate : null }
+}
+
+const RATE_WINDOW_MS = 15000
+const samples = new Map<string, { t: number; done: number }[]>()
+/** Note l'avancement reçu du moteur (fenêtre de 15 s ; tout recommence si le fichier repart de zéro). */
+export function noteProgress(list: DownloadItem[], now = Date.now()) {
+  const seen = new Set<string>()
+  for (const x of list) {
+    if (x.state !== 'running') continue
+    seen.add(x.id)
+    let s = samples.get(x.id) || []
+    if (s.length && x.done < s[s.length - 1].done) s = []
+    s = [...s, { t: now, done: x.done }].filter((p) => now - p.t <= RATE_WINDOW_MS)
+    samples.set(x.id, s)
+  }
+  for (const id of [...samples.keys()]) if (!seen.has(id)) samples.delete(id)
+}
+
 // ---------- état partagé dans l'interface ----------
 type Engine = {
   list(): Promise<DownloadItem[]>
@@ -147,7 +190,7 @@ let started = false
 export function watchDownloads(engine: Engine | undefined) {
   if (started || !engine) return
   started = true
-  const set = (x: DownloadItem[]) => { items = Array.isArray(x) ? x : []; subs.forEach((f) => f(items)) }
+  const set = (x: DownloadItem[]) => { items = Array.isArray(x) ? x : []; noteProgress(items); subs.forEach((f) => f(items)) }
   engine.onChange(set)
   engine.list().then(set).catch(() => {})
 }

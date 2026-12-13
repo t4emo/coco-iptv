@@ -319,3 +319,35 @@ describe('PC : téléchargement d\'un film', () => {
     expect(fs.readdirSync(dir)).toEqual([])
   })
 })
+
+describe('Téléchargements : vitesse et temps restant affichés', () => {
+  it('vitesse mesurée sur quelques secondes', () => {
+    expect(ui.downloadRate([])).toBeNull()
+    expect(ui.downloadRate([{ t: 0, done: 0 }, { t: 1000, done: 500 }])).toBeNull() // trop tôt
+    expect(ui.downloadRate([{ t: 0, done: 0 }, { t: 10_000, done: 5_600_000 }])).toBe(560_000)
+  })
+  it('temps restant lisible, en français et en anglais', () => {
+    expect(ui.formatDuration(30)).toBe('< 1 min')
+    expect(ui.formatDuration(12 * 60)).toBe('12 min')
+    expect(ui.formatDuration(86 * 60)).toBe('1 h 26')
+    expect(ui.formatDuration(61 * 60, 'en')).toBe('1 h 01 min')
+  })
+  it('film lent (0,54 Mo/s, 3,7 Go) : la vitesse et le temps restant se voient, même si le pourcentage bouge peu', () => {
+    const MB = 1024 * 1024
+    const x = { id: 'a:movie:1', state: 'running', done: 880 * MB, size: 3790 * MB } as ui.DownloadItem
+    ui.noteProgress([x], 0)
+    ui.noteProgress([{ ...x, done: x.done + 5.4 * MB }], 10_000)
+    const v = ui.downloadSpeed({ ...x, done: x.done + 5.4 * MB })!
+    expect(v.rate / MB).toBeCloseTo(0.54, 2)
+    expect(Math.round(v.left! / 60)).toBe(90)
+    // en pause : plus de vitesse, et les mesures sont oubliées
+    ui.noteProgress([{ ...x, state: 'paused' }], 20_000)
+    expect(ui.downloadSpeed(x)).toBeNull()
+  })
+  it('un fichier qui repart de zéro remet la vitesse à zéro', () => {
+    const x = { id: 'a:movie:2', state: 'running', done: 100, size: 1000 } as ui.DownloadItem
+    ui.noteProgress([{ ...x, done: 900_000 }], 0)
+    ui.noteProgress([{ ...x, done: 100 }], 5000)
+    expect(ui.downloadSpeed(x)).toBeNull()
+  })
+})

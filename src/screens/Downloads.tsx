@@ -6,7 +6,7 @@ import { Check, Download, HardDriveDownload, Pause, Play, RotateCcw, Trash2, X }
 import { api, errMsg } from '../lib/api'
 import { useApp } from '../lib/state'
 import { t, tn, useT, uiLanguage } from '../lib/i18n'
-import { checkDownload, downloadId, downloadRatio, formatBytes, useDownloads, type DownloadItem, type DownloadRequest } from '../lib/downloads'
+import { checkDownload, downloadId, downloadRatio, downloadSpeed, formatBytes, formatDuration, useDownloads, type DownloadItem, type DownloadRequest } from '../lib/downloads'
 import { Empty, Img, ProgressBar } from '../components/ui'
 import { episodeTitle } from '../lib/utils'
 import type { Episode, SeriesItem } from '../types'
@@ -26,7 +26,21 @@ const label = (x: DownloadItem) =>
     : x.state === 'queued' ? t('dl.queued')
     : x.state === 'error' ? t(`dl.err.${x.error || 'network'}` as 'dl.err.network')
     : x.state === 'paused' ? `${t('dl.paused')} · ${t('dl.percent', { n: Math.floor(downloadRatio(x) * 100) })}`
-    : t('dl.percent', { n: Math.floor(downloadRatio(x) * 100) })
+    : withLeft(x, t('dl.percent', { n: Math.floor(downloadRatio(x) * 100) }))
+
+/** « 24 % · reste 1 h 26 » quand on connaît la vitesse */
+function withLeft(x: DownloadItem, s: string) {
+  const v = downloadSpeed(x)
+  return v?.left != null ? `${s} · ${t('dl.left', { t: formatDuration(v.left, uiLanguage()) })}` : s
+}
+
+/** Page « Téléchargements » : « 904 Mo sur 3,7 Go · 553 Ko/s » sous l'état */
+function detail(x: DownloadItem, lang: 'fr' | 'en') {
+  if (x.state === 'error' || x.size <= 0) return ''
+  if (x.state === 'done' || x.state === 'queued') return ` · ${formatBytes(x.size, lang)}`
+  const v = downloadSpeed(x)
+  return ` · ${t('dl.of', { done: formatBytes(x.done, lang), size: formatBytes(x.size, lang) })}${v ? ` · ${t('dl.speed', { v: formatBytes(v.rate, lang) })}` : ''}`
+}
 
 /** Fiche d'un film : « Télécharger », puis l'avancement (appui : pause ou reprise), puis « Téléchargé ». */
 export function DownloadButton({ req }: { req: DownloadRequest }) {
@@ -158,7 +172,7 @@ export function DownloadsScreen() {
                     {x.subtitle && <div className="muted dl-sub">{x.subtitle}</div>}
                     {(x.state === 'running' || x.state === 'paused') && <ProgressBar value={downloadRatio(x)} />}
                     <div className={`dl-state ${x.state === 'error' ? 'error' : 'muted'}`}>
-                      {label(x)}{x.size > 0 && x.state !== 'error' ? ` · ${formatBytes(x.size, lang)}` : ''}
+                      {label(x)}{detail(x, lang)}
                     </div>
                   </div>
                   <div className="dl-actions">
