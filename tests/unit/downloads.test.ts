@@ -9,6 +9,7 @@ import { downloadUrl, nativePlayOptions } from '../../src/lib/nativePlay'
 import type { PlayRequest } from '../../src/lib/api'
 
 const pc = nodeRequire('../../electron/downloads.cjs') as typeof ui & {
+  validDir(d: unknown): string | null
   createDownloads(o: object): {
     list(): ui.DownloadItem[]; add(r: unknown[]): void; pause(id: string): void; resume(id: string): void
     remove(id: string): Promise<void>; hold(on: boolean): void; space(): Promise<{ free: number | null; used: number }>
@@ -193,13 +194,13 @@ describe('Android et iPad : lien et lecture du fichier téléchargé', () => {
 })
 
 // ---------------------------------------------------------------- moteur PC, avec un faux serveur
-function engine(serve: (headers: Record<string, string>) => Response | null, opts: { free?: number } = {}) {
+function engine(serve: (headers: Record<string, string>) => Response | null, opts: { free?: number; dir?: () => string; saved?: unknown } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-dl-'))
-  let saved: unknown = []
+  let saved: unknown = opts.saved ?? []
   const events: ui.DownloadItem[][] = []
   const urls: string[] = []
   const d = pc.createDownloads({
-    dir,
+    dir: opts.dir ?? dir,
     load: () => saved,
     save: (x: unknown) => { saved = x },
     account: () => ({ server: 'http://serveur.example:8080', username: 'moi', password: 'pw' }),
@@ -217,7 +218,7 @@ function engine(serve: (headers: Record<string, string>) => Response | null, opt
     }
     throw new Error('trop long')
   }
-  return { d, dir, settle, urls, events }
+  return { d, dir, settle, urls, events, saved: () => saved }
 }
 const video = (body: Uint8Array, type = 'video/x-matroska', status = 200, extra: Record<string, string> = {}) =>
   new Response(body, { status, headers: { 'content-type': type, 'content-length': String(body.length), ...extra } })
@@ -349,5 +350,46 @@ describe('Téléchargements : vitesse et temps restant affichés', () => {
     ui.noteProgress([{ ...x, done: 900_000 }], 0)
     ui.noteProgress([{ ...x, done: 100 }], 5000)
     expect(ui.downloadSpeed(x)).toBeNull()
+  })
+})
+
+describe('PC : choix du dossier des téléchargements', () => {
+  const mkv = () => { const b = new Uint8Array(20_000); b.set(MKV); return b }
+  it('les nouveaux téléchargements vont dans le dossier choisi, les anciens restent où ils sont', async () => {
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-dl-autre-'))
+    let current = ''
+    const e = engine(() => video(mkv()), { dir: () => current })
+    current = e.dir
+    e.d.add([req()])
+    await e.settle(ID)
+    current = other // l'utilisateur choisit un autre disque
+    e.d.add([req({ streamId: '43' })])
+    await e.settle('acc-1:movie:43')
+    expect(fs.readdirSync(e.dir)).toEqual(['movie-42.mkv'])
+    expect(fs.readdirSync(other)).toEqual(['movie-43.mkv'])
+    expect(e.d.localFile('acc-1', 'movie', '42')).toBe(path.join(e.dir, 'movie-42.mkv'))
+    expect(e.d.localFile('acc-1', 'movie', '43')).toBe(path.join(other, 'movie-43.mkv'))
+    // après un redémarrage, chacun est retrouvé dans son dossier
+    const again = engine(() => null, { dir: () => current, saved: e.saved() })
+    expect(again.d.list().map((x) => x.state)).toEqual(['done', 'done'])
+    expect(again.d.localFile('acc-1', 'movie', '42')).toBe(path.join(e.dir, 'movie-42.mkv'))
+  })
+  it('un dossier enregistré abîmé ou relatif est remplacé par le dossier courant', () => {
+    expect(pc.validDir('relatif/films')).toBeNull()
+    expect(pc.validDir('/films\0x')).toBeNull()
+    expect(pc.validDir(42)).toBeNull()
+    expect(pc.validDir(path.join(os.tmpdir(), 'a', '..', 'b'))).toBe(path.join(os.tmpdir(), 'b'))
+    const e = engine(() => null, { saved: [{ ...req(), id: ID, state: 'paused', done: 0, size: 0, addedAt: 1, dir: '../../etc' }] })
+    expect(e.d.list()[0].dir).toBe(e.dir)
+  })
+  it('le dossier se choisit seulement par la fenêtre du système ; l\'interface ne peut pas l\'écrire elle-même', () => {
+    const main = read('electron/main.cjs')
+    expect(main).toMatch(/dialog\.showOpenDialog/)
+    expect(main).toContain("const ENGINE_KEYS = new Set(['downloads', 'downloadsDir'])")
+    expect(main).toContain("ipcMain2.handle('store:get', (_e, key) => kv.get(userKey(key)))")
+    expect(main).toContain("ipcMain2.handle('store:set', (_e, key, value) => kv.set(userKey(key), value))")
+    // essai d'écriture avant d'accepter le dossier
+    expect(main).toMatch(/if \(!\(await canWrite\(dir\)\)\) return/)
+    expect(read('electron/preload.cjs')).not.toMatch(/chooseFolder: \(\w/) // aucun chemin passé par l'interface
   })
 })

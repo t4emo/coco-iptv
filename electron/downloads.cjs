@@ -82,11 +82,16 @@ function nextDownload(items, held) {
   return items.filter((x) => x.state === 'queued').sort((a, b) => a.addedAt - b.addedAt)[0] ?? null
 }
 
+/** dossier absolu et propre, sinon null (rien de relatif, pas de caractère nul) */
+function validDir(d) {
+  return typeof d === 'string' && d.length > 0 && d.length <= 1000 && !d.includes('\0') && path.isAbsolute(d) ? path.normalize(d) : null
+}
+
 class Stop extends Error { constructor(code) { super(code); this.code = code } }
 
 /**
  * @param {object} o
- * @param {string} o.dir dossier des vidéos téléchargées
+ * @param {string | (() => string)} o.dir dossier des nouveaux téléchargements (chacun garde ensuite le sien)
  * @param {() => unknown} o.load liste enregistrée ; @param {(items: object[]) => void} o.save
  * @param {(accountId: string) => {server: string}} o.account profil (lève une erreur s'il n'existe plus)
  * @param {(account: object, kind: string, id: string, ext: string) => string} o.streamUrl
@@ -98,11 +103,14 @@ function createDownloads(o) {
   const freeSpace = o.freeSpace || (async (dir) => {
     try { const s = await fsp.statfs(dir); return Number(s.bavail) * Number(s.bsize) } catch { return null }
   })
-  const file = (x) => path.join(o.dir, downloadFileName(x))
+  const dirNow = () => validDir(typeof o.dir === 'function' ? o.dir() : o.dir)
+  // chaque téléchargement garde le dossier où il a été commencé : changer de dossier ne perd rien
+  const file = (x) => path.join(x.dir || dirNow(), downloadFileName(x))
   // au démarrage : rien ne repart tout seul (comme sur Android et iPad), les fichiers disparus sont oubliés
   let items = (Array.isArray(o.load()) ? o.load() : []).flatMap((raw) => {
-    const ok = checkDownload(raw)
-    if (!ok) return []
+    const c = checkDownload(raw)
+    if (!c) return []
+    const ok = { ...c, dir: validDir(raw.dir) || dirNow() }
     const id = downloadId(ok.accountId, ok.kind, ok.streamId)
     const state = ['done', 'paused', 'error'].includes(raw.state) ? raw.state : 'paused'
     if (state === 'done' && !fs.existsSync(file(ok))) return []
@@ -154,7 +162,7 @@ function createDownloads(o) {
     const touch = () => { clearTimeout(stall); stall = setTimeout(() => { active.reason ??= 'stall'; ctrl.abort() }, STALL_MS) }
     let ws = null
     try {
-      await fsp.mkdir(o.dir, { recursive: true })
+      await fsp.mkdir(path.dirname(part), { recursive: true })
       let done = 0
       try { done = (await fsp.stat(part)).size } catch { /* pas encore commencé */ }
       let checked = false
@@ -176,7 +184,7 @@ function createDownloads(o) {
       if (res.status === 200 && done > 0) { done = 0; checked = false; head = Buffer.alloc(0) } // le serveur ne sait pas reprendre
       const len = Number(res.headers.get('content-length')) || 0
       const size = len > 0 ? done + len : 0
-      const err = spaceCheck(size, done, await freeSpace(o.dir))
+      const err = spaceCheck(size, done, await freeSpace(path.dirname(part)))
       if (err) throw new Stop(err)
       set(id, { done, size })
       changed(false)
@@ -251,7 +259,7 @@ function createDownloads(o) {
         if (!ok) continue
         const id = downloadId(ok.accountId, ok.kind, ok.streamId)
         if (find(id)) continue
-        items.push({ ...ok, id, state: 'queued', done: 0, size: 0, addedAt: now + i++ })
+        items.push({ ...ok, dir: dirNow(), id, state: 'queued', done: 0, size: 0, addedAt: now + i++ })
       }
       changed()
       pump()
@@ -288,7 +296,7 @@ function createDownloads(o) {
       else if (!held) pump()
     },
     async space() {
-      return { free: await freeSpace(o.dir), used: items.reduce((n, x) => n + (Number(x.done) || 0), 0) }
+      return { free: await freeSpace(dirNow()), used: items.reduce((n, x) => n + (Number(x.done) || 0), 0) }
     },
     /** fichier d'un film ou d'un épisode entièrement téléchargé, sinon null */
     localFile(accountId, kind, streamId) {
@@ -301,6 +309,6 @@ function createDownloads(o) {
 }
 
 module.exports = {
-  createDownloads, checkDownload, videoSignature, videoContentType, spaceCheck, nextDownload, downloadFileName, downloadId,
+  createDownloads, validDir, checkDownload, videoSignature, videoContentType, spaceCheck, nextDownload, downloadFileName, downloadId,
   DOWNLOAD_FORMATS, DOWNLOAD_MAX_BYTES, DOWNLOAD_MARGIN_BYTES, SIGNATURE_BYTES,
 }

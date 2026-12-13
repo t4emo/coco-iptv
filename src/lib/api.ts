@@ -102,7 +102,13 @@ export interface DownloadsApi {
   /** place libre sur l'appareil (null : inconnue) et place prise par les téléchargements, en octets */
   space(): Promise<{ free: number | null; used: number }>
   onChange(cb: (items: DownloadItem[]) => void): Unsub
+  /** PC seulement : dossier des nouveaux téléchargements, choisi dans la fenêtre du système */
+  folder?(): Promise<DownloadFolder>
+  chooseFolder?(): Promise<DownloadFolder>
+  resetFolder?(): Promise<DownloadFolder>
 }
+/** error « write » : Coco ne peut pas écrire dans le dossier choisi (rien n'est changé) */
+export type DownloadFolder = { path: string; custom: boolean; error?: 'write' }
 
 declare global {
   interface Window { nova?: NovaApi }
@@ -444,7 +450,9 @@ function nativeDownloads(plugin: NovaDownloadsPlugin, full: (id: string) => Prom
 }
 
 /** Aperçu navigateur (mode démo et tests) : téléchargement simulé, rien n'est écrit. */
+const DEMO_FOLDER: DownloadFolder = { path: '/home/demo/Videos/Coco IPTV', custom: false }
 function demoDownloads(): DownloadsApi {
+  let folder = DEMO_FOLDER
   let items: DownloadItem[] = []
   let held = false
   const subs = new Set<(x: DownloadItem[]) => void>()
@@ -474,6 +482,10 @@ function demoDownloads(): DownloadsApi {
     remove: async (id) => { items = items.filter((x) => x.id !== id); emit() },
     hold: async (on) => { held = on },
     space: async () => ({ free: 41 * 1024 ** 3, used: items.reduce((n, x) => n + x.done, 0) }),
+    // aperçu : la fenêtre du système est simulée par un autre disque
+    folder: async () => folder,
+    chooseFolder: async () => (folder = { path: '/media/disque2/Films', custom: true }),
+    resetFolder: async () => (folder = DEMO_FOLDER),
     onChange: (cb) => { subs.add(cb); return () => subs.delete(cb) },
   }
 }

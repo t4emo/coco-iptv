@@ -953,3 +953,5 @@ input[type='range'] { accent-color: var(--accent); width: 100%; }
   .dl-row { gap: 10px; }
   .season-dl { margin-left: 0; }
 }
+.dl-folder-path { margin: 4px 0 12px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.05);
+  font-size: 13px; overflow-wrap: anywhere; color: var(--text); }

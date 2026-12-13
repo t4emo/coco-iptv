@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { Bookmark, CheckCircle2, Film, HardDriveDownload, History, HomeIcon, KeyRound, LayoutGrid, LogOut, RefreshCw, Search as SearchIcon, ShieldCheck, ShieldAlert, Smartphone, Trash2, X } from 'lucide-react'
-import { adultLocked, api, errMsg, isDemo, isNative, type DisplayPrefs } from '../lib/api'
+import { Bookmark, CheckCircle2, Film, FolderOpen, HardDriveDownload, History, HomeIcon, KeyRound, LayoutGrid, LogOut, RefreshCw, Search as SearchIcon, ShieldCheck, ShieldAlert, Smartphone, Trash2, X } from 'lucide-react'
+import { adultLocked, api, errMsg, isDemo, isNative, type DisplayPrefs, type DownloadFolder } from '../lib/api'
 import { useApp } from '../lib/state'
 import { useDownloads } from '../lib/downloads'
 import { LANGS, NO_SUBS } from '../lib/langs'
@@ -434,6 +434,7 @@ export function SettingsScreen() {
         )}
 
         {!isNative && <DisplayCard />}
+        <DownloadFolderCard />
         {remoteAvailable && <RemoteCard />}
         <TmdbCard />
         <SyncCard />
@@ -458,6 +459,33 @@ function UiLangField() {
         {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </Select>
     </label>
+  )
+}
+
+/** PC : dossier des téléchargements (un autre disque, par exemple). Choisi seulement par la fenêtre du système. */
+function DownloadFolderCard() {
+  useT()
+  const [f, setF] = useState<DownloadFolder | null>(null)
+  const [busy, setBusy] = useState(false)
+  const dl = api.downloads
+  useEffect(() => { dl?.folder?.().then(setF).catch(() => {}) }, [dl])
+  if (!dl?.folder || !dl.chooseFolder || !f) return null
+  const run = (p: Promise<DownloadFolder> | undefined) => {
+    if (!p) return
+    setBusy(true)
+    p.then(setF).catch(() => {}).finally(() => setBusy(false))
+  }
+  return (
+    <section className="card">
+      <h3>{t('dl.folder')}</h3>
+      <p className="dl-folder-path" title={f.path}>{f.path}</p>
+      {f.error === 'write' && <p className="error small">{t('dl.folderError')}</p>}
+      <div className="btn-row">
+        <button className="btn glass" onClick={() => run(dl.chooseFolder?.())} disabled={busy}><FolderOpen size={16} />{t('dl.folderChange')}</button>
+        {f.custom && <button className="btn glass" onClick={() => run(dl.resetFolder?.())} disabled={busy}>{t('dl.folderDefault')}</button>}
+      </div>
+      <p className="muted small">{t('dl.folderNote')}</p>
+    </section>
   )
 }
 

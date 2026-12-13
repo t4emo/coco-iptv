@@ -82,6 +82,19 @@ test('téléchargement : film, saison, page « Téléchargements », lecture pui
   await expect(page.locator('.dl-row', { hasText: 'Zone Interdite' })).toHaveCount(0)
 })
 
+test('PC : dossier des téléchargements choisi dans les Réglages, puis retour au dossier par défaut', async ({ page }) => {
+  await login(page)
+  await nav(page, 'Réglages')
+  const card = page.locator('section.card', { has: page.getByRole('heading', { name: 'Dossier des téléchargements' }) })
+  await expect(card.getByText('/home/demo/Videos/Coco IPTV')).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Par défaut' })).toHaveCount(0)
+  // l'aperçu simule la fenêtre du système par un autre disque
+  await card.getByRole('button', { name: 'Changer' }).click()
+  await expect(card.getByText('/media/disque2/Films')).toBeVisible()
+  await card.getByRole('button', { name: 'Par défaut' }).click()
+  await expect(card.getByText('/home/demo/Videos/Coco IPTV')).toBeVisible()
+})
+
 test('série : « Continuer à regarder » relance l’épisode directement, sans passer par la fiche', async ({ page }) => {
   await login(page)
   await nav(page, 'Séries')

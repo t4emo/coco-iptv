@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, protocol, screen, session, shell, net } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, protocol, screen, session, shell, net } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const fsp = require('node:fs/promises')
@@ -8,7 +8,7 @@ const player = require('./player.cjs')
 const tmdb = require('./tmdb.cjs')
 const { accounts, kv, cache, secrets } = require('./store.cjs')
 const { isLocalHost, guardedFetch } = require('./netguard.cjs')
-const { createDownloads } = require('./downloads.cjs')
+const { createDownloads, validDir } = require('./downloads.cjs')
 const i18n = require('./i18n.cjs')
 const { t } = i18n
 
@@ -185,8 +185,24 @@ async function handleImage(request) {
 // ---------- IPC ----------
 let downloads = null
 /** dossier « Coco IPTV » des Vidéos de l'utilisateur (à défaut, celui du profil de l'application) */
-function downloadsDir() {
+function defaultDownloadsDir() {
   try { return path.join(app.getPath('videos'), 'Coco IPTV') } catch { return path.join(app.getPath('userData'), 'Downloads') }
+}
+/** dossier choisi dans les Réglages (seulement par la fenêtre du système, jamais par une adresse venue de l'interface) */
+const customDownloadsDir = () => validDir(kv.get('downloadsDir'))
+const downloadsDir = () => customDownloadsDir() || defaultDownloadsDir()
+const downloadsFolder = () => ({ path: downloadsDir(), custom: !!customDownloadsDir() })
+/** Coco peut-il écrire dans ce dossier ? (petit fichier d'essai, effacé tout de suite) */
+async function canWrite(dir) {
+  const probe = path.join(dir, `.coco-iptv-${process.pid}-${Date.now()}`)
+  try { await fsp.writeFile(probe, ''); await fsp.rm(probe, { force: true }); return true } catch { return false }
+}
+// clés gardées par le moteur des téléchargements : l'interface ne peut ni les lire ni les changer par store:get / store:set
+const ENGINE_KEYS = new Set(['downloads', 'downloadsDir'])
+const userKey = (key) => {
+  const k = String(key)
+  if (ENGINE_KEYS.has(k)) throw new Error('reserved key')
+  return k
 }
 
 function strip(userInfo) {
@@ -293,7 +309,7 @@ function registerIpc() {
 
   // ---------- téléchargements (electron/downloads.cjs) ----------
   downloads = createDownloads({
-    dir: downloadsDir(),
+    dir: downloadsDir,
     load: () => kv.get('downloads'),
     save: (items) => kv.set('downloads', items),
     account: (id) => accounts.get(id),
@@ -308,6 +324,17 @@ function registerIpc() {
   ipcMain2.handle('downloads:remove', (_e, id) => downloads.remove(id))
   ipcMain2.handle('downloads:hold', (_e, on) => downloads.hold(on === true))
   ipcMain2.handle('downloads:space', () => downloads.space())
+  ipcMain2.handle('downloads:folder', () => downloadsFolder())
+  ipcMain2.handle('downloads:chooseFolder', async () => {
+    const opts = { properties: ['openDirectory', 'createDirectory'], defaultPath: downloadsDir() }
+    const r = await (win && !win.isDestroyed() ? dialog.showOpenDialog(win, opts) : dialog.showOpenDialog(opts))
+    const dir = r.canceled ? null : validDir(r.filePaths?.[0])
+    if (!dir) return downloadsFolder()
+    if (!(await canWrite(dir))) return { ...downloadsFolder(), error: 'write' }
+    kv.set('downloadsDir', dir === defaultDownloadsDir() ? null : dir)
+    return downloadsFolder()
+  })
+  ipcMain2.handle('downloads:resetFolder', () => { kv.set('downloadsDir', null); return downloadsFolder() })
 
   ipcMain2.handle('display:get', () => ({ ...display.prefs(), factor: win ? display.factor(win) : 1 }))
   ipcMain2.handle('display:set', (_e, patch) => display.set({
@@ -315,8 +342,8 @@ function registerIpc() {
     ...(Number.isFinite(Number(patch?.scale)) ? { scale: Number(patch.scale) } : {}),
   }))
 
-  ipcMain2.handle('store:get', (_e, key) => kv.get(String(key)))
-  ipcMain2.handle('store:set', (_e, key, value) => kv.set(String(key), value))
+  ipcMain2.handle('store:get', (_e, key) => kv.get(userKey(key)))
+  ipcMain2.handle('store:set', (_e, key, value) => kv.set(userKey(key), value))
 
   // ---------- TMDB (acteurs, réalisateurs, studios) ----------
   const tmdbKey = () => {

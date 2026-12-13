@@ -38,6 +38,9 @@ contextBridge.exposeInMainWorld('nova', {
     remove: (id) => ipcRenderer.invoke('downloads:remove', id),
     hold: (on) => ipcRenderer.invoke('downloads:hold', on),
     space: () => ipcRenderer.invoke('downloads:space'),
+    folder: () => ipcRenderer.invoke('downloads:folder'),
+    chooseFolder: () => ipcRenderer.invoke('downloads:chooseFolder'),
+    resetFolder: () => ipcRenderer.invoke('downloads:resetFolder'),
     onChange: on('downloads:changed'),
   },
   store: {

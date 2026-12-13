@@ -35,6 +35,8 @@ export interface DownloadItem extends DownloadRequest {
   size: number
   error?: DownloadError
   addedAt: number
+  /** PC : dossier où ce téléchargement est rangé (choisi par le moteur, jamais par l'interface) */
+  dir?: string
 }
 
 /** Formats gardés tels quels dans un fichier ; le reste (listes HLS .m3u8…) n'est pas téléchargeable. */
