@@ -530,6 +530,12 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
             try? h.close()
             ok = novaVideoSignature(head)
         } else { ok = false }
+        // adresse d'où vient vraiment le fichier : celle du départ, ou une redirection déjà vérifiée ; sinon revérifiée
+        // ici (téléchargement repris après un redémarrage), et refusée si elle est sur le réseau local
+        let original = downloadTask.originalRequest?.url?.host?.lowercased()
+        if let h = downloadTask.currentRequest?.url?.host?.lowercased() {
+            if h != original && !checkedHosts.contains(h) && novaResolvesLocal(h) { ok = false }
+        } else { ok = false }
         let size = (try? FileManager.default.attributesOfItem(atPath: location.path)[.size] as? NSNumber)?.int64Value ?? 0
         if size > novaDownloadMaxBytes { ok = false }
         guard ok, stopReason != "remove" else {
