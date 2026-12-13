@@ -74,4 +74,6 @@
     <string name="lang_ro">Romanian</string>
     <string name="lang_hu">Hungarian</string>
     <string name="lang_cs">Czech</string>
+    <string name="download_channel">Downloads</string>
+    <string name="download_title">Downloading</string>
 </resources>

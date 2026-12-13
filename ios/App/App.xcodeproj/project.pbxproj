@@ -18,6 +18,7 @@
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
 		EB694097A89CA75DB1838020 /* NovaPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEAA60B9D677926BD2DE4283 /* NovaPlayer.swift */; };
 		A1B2C3D4E5F60718293A4B02 /* NovaVLCPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B01 /* NovaVLCPlayer.swift */; };
+		C0C0D0A1B2C3D4E5F6071802 /* NovaDownloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0C0D0A1B2C3D4E5F6071801 /* NovaDownloads.swift */; };
 		A1B2C3D4E5F60718293A4B05 /* NovaVLC in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F60718293A4B04 /* NovaVLC */; };
 /* End PBXBuildFile section */
 
@@ -35,6 +36,7 @@
 		EEAA60B9D677926BD2DE4283 /* NovaPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovaPlayer.swift; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
 		A1B2C3D4E5F60718293A4B01 /* NovaVLCPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovaVLCPlayer.swift; sourceTree = "<group>"; };
+		C0C0D0A1B2C3D4E5F6071801 /* NovaDownloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovaDownloads.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -73,6 +75,7 @@
 				9582B6822FE993A50072D4E8 /* SceneDelegate.swift */,
 				EEAA60B9D677926BD2DE4283 /* NovaPlayer.swift */,
 				A1B2C3D4E5F60718293A4B01 /* NovaVLCPlayer.swift */,
+				C0C0D0A1B2C3D4E5F6071801 /* NovaDownloads.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -172,6 +175,7 @@
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 				EB694097A89CA75DB1838020 /* NovaPlayer.swift in Sources */,
 				A1B2C3D4E5F60718293A4B02 /* NovaVLCPlayer.swift in Sources */,
+				C0C0D0A1B2C3D4E5F6071802 /* NovaDownloads.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

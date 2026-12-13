@@ -164,6 +164,7 @@ export type Route =
   | { name: 'show'; id: number }
   | { name: 'search' }
   | { name: 'mylist' }
+  | { name: 'downloads' }
   | { name: 'settings' }
   | { name: 'person'; id?: number; query?: string }
   | { name: 'company'; id: number; label?: string }

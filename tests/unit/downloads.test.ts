@@ -1,0 +1,319 @@
+// Téléchargements : seulement de la vidéo, jamais rien d'autre, avec les mêmes règles sur PC, Android et iPad.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { nodeRequire } from './fakeElectron'
+import * as ui from '../../src/lib/downloads'
+import { downloadUrl, nativePlayOptions } from '../../src/lib/nativePlay'
+import type { PlayRequest } from '../../src/lib/api'
+
+const pc = nodeRequire('../../electron/downloads.cjs') as typeof ui & {
+  createDownloads(o: object): {
+    list(): ui.DownloadItem[]; add(r: unknown[]): void; pause(id: string): void; resume(id: string): void
+    remove(id: string): Promise<void>; hold(on: boolean): void; space(): Promise<{ free: number | null; used: number }>
+    localFile(a: string, k: string, s: string): string | null
+  }
+}
+const read = (p: string) => fs.readFileSync(path.join(__dirname, '../..', p), 'utf8')
+
+// débuts de fichiers
+const bytes = (...parts: (string | number[])[]) => {
+  const out: number[] = []
+  for (const p of parts) out.push(...(typeof p === 'string' ? Array.from(p, (c) => c.charCodeAt(0)) : p))
+  while (out.length < 400) out.push(0)
+  return new Uint8Array(out)
+}
+const MP4 = bytes([0, 0, 0, 0x20], 'ftypisom')
+const MKV = bytes([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81])
+const AVI = bytes('RIFF', [0, 0, 0, 0], 'AVI LIST')
+const TS = (() => { const b = new Uint8Array(400); b[0] = b[188] = b[376] = 0x47; return b })()
+const WMV = bytes([0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11])
+const EXE = bytes('MZ', [0x90, 0])
+const HTML = bytes('<!DOCTYPE html><html><body>Erreur</body></html>')
+const ZIP = bytes('PK', [3, 4, 20, 0])
+const ELF = bytes([0x7f], 'ELF', [2, 1, 1])
+const APK = ZIP
+const PDF = bytes('%PDF-1.7')
+const SH = bytes('#!/bin/sh\nrm -rf ~')
+
+const req = (o: Partial<ui.DownloadRequest> = {}): ui.DownloadRequest =>
+  ({ accountId: 'acc-1', kind: 'movie', streamId: '42', ext: 'mkv', title: 'Zone Interdite', ...o })
+
+describe('Téléchargements : seulement de la vidéo', () => {
+  it('reconnaît les vraies vidéos (MP4, MKV, AVI, TS, WMV)', () => {
+    for (const b of [MP4, MKV, AVI, TS, WMV]) {
+      expect(ui.videoSignature(b)).toBe(true)
+      expect(pc.videoSignature(b)).toBe(true)
+    }
+  })
+  it('refuse programmes, pages web, archives, APK, scripts et documents', () => {
+    for (const b of [EXE, HTML, ZIP, ELF, APK, PDF, SH, new Uint8Array(400), new Uint8Array(5)]) {
+      expect(ui.videoSignature(b)).toBe(false)
+      expect(pc.videoSignature(b)).toBe(false)
+    }
+  })
+  it('refuse les pages d\'erreur annoncées par le serveur', () => {
+    for (const t of ['text/html', 'text/html; charset=utf-8', 'application/json', 'application/xml', 'text/plain', 'image/png', 'application/xhtml+xml']) {
+      expect(ui.videoContentType(t), t).toBe(false)
+      expect(pc.videoContentType(t), t).toBe(false)
+    }
+    for (const t of ['video/mp4', 'video/x-matroska', 'application/octet-stream', 'video/mp2t', '', null]) {
+      expect(ui.videoContentType(t), String(t)).toBe(true)
+      expect(pc.videoContentType(t), String(t)).toBe(true)
+    }
+  })
+})
+
+describe('Téléchargements : demandes vérifiées (PC = Android = iPad)', () => {
+  it('accepte un film ou un épisode en format vidéo', () => {
+    const ok = ui.checkDownload(req())
+    expect(ok).toMatchObject({ kind: 'movie', streamId: '42', ext: 'mkv' })
+    expect(pc.checkDownload(req())).toEqual(ok)
+    expect(ui.downloadFileName(ok!)).toBe('movie-42.mkv')
+  })
+  it('refuse les formats qui ne sont pas des vidéos, et les listes HLS', () => {
+    for (const ext of ['exe', 'apk', 'sh', 'html', 'm3u8', 'zip', 'js', 'mkv.exe', '']) {
+      expect(ui.checkDownload(req({ ext })), ext).toBeNull()
+      expect(pc.checkDownload(req({ ext })), ext).toBeNull()
+    }
+  })
+  it('refuse un identifiant qui pourrait sortir du dossier', () => {
+    for (const streamId of ['../x', 'a/b', '..', 'a\\b', 'x.exe', '', 'a'.repeat(65)]) {
+      expect(ui.checkDownload(req({ streamId })), streamId).toBeNull()
+      expect(pc.checkDownload(req({ streamId })), streamId).toBeNull()
+    }
+    expect(ui.checkDownload({ ...req(), kind: 'live' as 'movie' })).toBeNull()
+    expect(ui.checkDownload(req({ accountId: '../../x' }))).toBeNull()
+  })
+  it('nettoie les textes venus du serveur', () => {
+    const r = req({ title: 'A\u0000B\nC'.padEnd(300, 'x'), image: 'javascript:alert(1)', subtitle: '  ' })
+    for (const ok of [ui.checkDownload(r)!, pc.checkDownload(r)!]) {
+      expect(ok.title).not.toMatch(/[\u0000-\u001f]/)
+      expect(ok.title.length).toBe(200)
+      expect(ok.image).toBeUndefined()
+      expect(ok.subtitle).toBeUndefined()
+    }
+  })
+  it('mêmes formats, mêmes limites partout', () => {
+    expect(pc.DOWNLOAD_FORMATS).toEqual(ui.DOWNLOAD_FORMATS)
+    expect(pc.DOWNLOAD_MAX_BYTES).toBe(ui.DOWNLOAD_MAX_BYTES)
+    expect(pc.DOWNLOAD_MARGIN_BYTES).toBe(ui.DOWNLOAD_MARGIN_BYTES)
+    expect(pc.SIGNATURE_BYTES).toBe(ui.SIGNATURE_BYTES)
+    const java = read('android/app/src/main/java/io/github/t4emo/novaiptv/NovaDownloads.java')
+    const swift = read('ios/App/App/NovaDownloads.swift')
+    const list = ui.DOWNLOAD_FORMATS.map((f) => `"${f}"`).join(', ')
+    expect(java).toContain(`Arrays.asList(${list})`)
+    expect(swift).toContain(`["${ui.DOWNLOAD_FORMATS.join('", "')}"]`)
+    expect(java).toContain('MAX_BYTES = 20L * 1024 * 1024 * 1024')
+    expect(swift).toContain('novaDownloadMaxBytes: Int64 = 20 * 1024 * 1024 * 1024')
+    expect(java).toContain('SIGNATURE_BYTES = 380')
+    expect(swift).toContain('novaSignatureBytes = 380')
+  })
+  it('les signatures vidéo sont les mêmes sur Android et iPad', () => {
+    const java = read('android/app/src/main/java/io/github/t4emo/novaiptv/NovaDownloads.java')
+    const swift = read('ios/App/App/NovaDownloads.swift')
+    for (const sig of ['"ftyp"', '"RIFF"', '"AVI "', '"FLV"', '"moov"', '"mdat"']) {
+      expect(java).toContain(sig)
+      expect(swift).toContain(sig)
+    }
+    expect(java).toContain('0x1a, 0x45, 0xdf, 0xa3')
+    expect(swift).toContain('0x1a, 0x45, 0xdf, 0xa3')
+    expect(java).toContain('0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11')
+    expect(swift).toContain('0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11')
+  })
+  it('place et taille', () => {
+    const G = 1024 ** 3
+    for (const f of [ui.spaceCheck, pc.spaceCheck]) {
+      expect(f(2 * G, 0, 10 * G)).toBeNull()
+      expect(f(2 * G, 0, 2.2 * G)).toBe('space')
+      expect(f(2 * G, 1.9 * G, 1 * G)).toBeNull()
+      expect(f(21 * G, 0, 100 * G)).toBe('size')
+      expect(f(0, 0, 0.1 * G)).toBe('space')
+      expect(f(0, 0, null)).toBeNull()
+    }
+  })
+  it('un seul à la fois, et rien pendant une lecture', () => {
+    const items = [{ state: 'queued', addedAt: 2 }, { state: 'queued', addedAt: 1 }, { state: 'done', addedAt: 0 }] as ui.DownloadItem[]
+    expect(ui.nextDownload(items, false)?.addedAt).toBe(1)
+    expect(pc.nextDownload(items, false)?.addedAt).toBe(1)
+    expect(ui.nextDownload(items, true)).toBeNull()
+    expect(ui.nextDownload([...items, { state: 'running', addedAt: 5 } as ui.DownloadItem], false)).toBeNull()
+  })
+})
+
+describe('Android et iPad : lien et lecture du fichier téléchargé', () => {
+  const account = { server: 'http://serveur.example:8080', username: 'moi', password: 'p@ss/word' }
+  it('lien construit comme pour la lecture', () => {
+    expect(downloadUrl(account, ui.checkDownload(req())!)).toBe('http://serveur.example:8080/movie/moi/p%40ss%2Fword/42.mkv')
+    expect(downloadUrl(account, ui.checkDownload(req({ kind: 'episode', streamId: '7', ext: 'mp4' }))!)).toBe('http://serveur.example:8080/series/moi/p%40ss%2Fword/7.mp4')
+    expect(() => downloadUrl(account, { ...req(), ext: 'exe' })).toThrow()
+  })
+  it('le lecteur natif reçoit l\'identifiant du téléchargement (films et épisodes, jamais le direct)', () => {
+    const play = (kind: PlayRequest['kind']) => nativePlayOptions(account, { accountId: 'acc-1', kind, streamId: 42, ext: 'mkv', title: 'x', key: 'k', sid: 's' })
+    expect(play('movie').localId).toBe('acc-1:movie:42')
+    expect(play('episode').localId).toBe('acc-1:episode:42')
+    expect(play('live').localId).toBeUndefined()
+  })
+  it('Android et iPad lisent le fichier trouvé par son identifiant, jamais un chemin venu de l\'interface', () => {
+    const java = read('android/app/src/main/java/io/github/t4emo/novaiptv/NovaPlayerPlugin.java')
+    expect(java).toMatch(/NovaDownloads\.get\(getContext\(\)\)\.localFile\(call\.getString\("localId"\)\)/)
+    const swift = read('ios/App/App/NovaPlayer.swift')
+    expect(swift).toMatch(/NovaDownloadStore\.shared\.localFile\(call\.getString\("localId"\)\)/)
+    expect(swift).toContain('registerPluginInstance(NovaDownloadsPlugin())')
+    expect(read('android/app/src/main/java/io/github/t4emo/novaiptv/MainActivity.java')).toContain('registerPlugin(NovaDownloadsPlugin.class)')
+  })
+  it('Android : service de téléchargement déclaré, lien vérifié et redirections contrôlées', () => {
+    const manifest = read('android/app/src/main/AndroidManifest.xml')
+    expect(manifest).toMatch(/android:name="\.DownloadService"\s+android:foregroundServiceType="dataSync"/)
+    expect(manifest).toContain('android.permission.FOREGROUND_SERVICE_DATA_SYNC')
+    const java = read('android/app/src/main/java/io/github/t4emo/novaiptv/NovaDownloads.java')
+    expect(java).toContain('setInstanceFollowRedirects(false)')
+    expect(java).toMatch(/if \(!urlMatches\(url, x\)\) continue;/)
+    // la signature est vérifiée avant toute écriture
+    expect(java.indexOf('if (!videoSignature(head, headLen)) throw new Stop("server");')).toBeLessThan(java.indexOf('for (byte[] p : pending) out.write(p);'))
+  })
+  it('iPad : nouveau fichier bien ajouté au projet Xcode, identifiants uniques, réveil en arrière-plan', () => {
+    const pbx = read('ios/App/App.xcodeproj/project.pbxproj')
+    // fichier, compilation, groupe et liste des sources : quatre lignes
+    expect(pbx.split('\n').filter((l) => l.includes('NovaDownloads.swift')).length).toBe(4)
+    // chaque identifiant n'est défini qu'une fois
+    const defs = [...pbx.matchAll(/^\t\t([0-9A-F]{24}) \/\*.*\*\/ = \{/gm)].map((m) => m[1])
+    expect(new Set(defs).size).toBe(defs.length)
+    expect(read('ios/App/App/AppDelegate.swift')).toContain('handleEventsForBackgroundURLSession')
+    const swift = read('ios/App/App/NovaDownloads.swift')
+    // redirections vérifiées avant d'être suivies : pendant l'essai ET pendant le téléchargement en arrière-plan
+    expect(swift.match(/willPerformHTTPRedirection/g)?.length).toBe(2)
+    expect(swift).toContain('isExcludedFromBackup = true')
+    // le fichier reçu est revérifié avant d'être gardé
+    expect(swift).toMatch(/ok = novaVideoSignature\(head\)/)
+  })
+})
+
+// ---------------------------------------------------------------- moteur PC, avec un faux serveur
+function engine(serve: (headers: Record<string, string>) => Response | null, opts: { free?: number } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-dl-'))
+  let saved: unknown = []
+  const events: ui.DownloadItem[][] = []
+  const urls: string[] = []
+  const d = pc.createDownloads({
+    dir,
+    load: () => saved,
+    save: (x: unknown) => { saved = x },
+    account: () => ({ server: 'http://serveur.example:8080', username: 'moi', password: 'pw' }),
+    streamUrl: (_a: unknown, kind: string, id: string, ext: string) => `http://serveur.example:8080/${kind}/moi/pw/${id}.${ext}`,
+    guardedFetch: async (url: string, o: { headers?: Record<string, string> }) => { urls.push(url); return serve(o.headers || {}) },
+    emit: (x: ui.DownloadItem[]) => events.push(x),
+    freeSpace: async () => opts.free ?? 100 * 1024 ** 3,
+    wait: () => new Promise(() => {}), // pas de nouvel essai pendant les tests
+  })
+  const settle = async (id: string, states: string[] = ['done', 'error', 'paused']) => {
+    for (let i = 0; i < 200; i++) {
+      const x = d.list().find((y) => y.id === id)
+      if (x && states.includes(x.state)) return x
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    throw new Error('trop long')
+  }
+  return { d, dir, settle, urls, events }
+}
+const video = (body: Uint8Array, type = 'video/x-matroska', status = 200, extra: Record<string, string> = {}) =>
+  new Response(body, { status, headers: { 'content-type': type, 'content-length': String(body.length), ...extra } })
+const ID = 'acc-1:movie:42'
+
+describe('PC : téléchargement d\'un film', () => {
+  it('garde une vraie vidéo, sous un nom choisi par Coco, et la donne au lecteur', async () => {
+    const body = new Uint8Array(200_000); body.set(MKV)
+    const { d, dir, settle } = engine(() => video(body))
+    d.add([req()])
+    const x = await settle(ID)
+    expect(x.state).toBe('done')
+    expect(fs.readdirSync(dir)).toEqual(['movie-42.mkv'])
+    expect(fs.statSync(path.join(dir, 'movie-42.mkv')).size).toBe(200_000)
+    expect(d.localFile('acc-1', 'movie', '42')).toBe(path.join(dir, 'movie-42.mkv'))
+    expect(d.localFile('acc-1', 'movie', '43')).toBeNull()
+  })
+  it('un programme déguisé en vidéo n\'est jamais écrit sur le disque', async () => {
+    for (const fake of [EXE, HTML, ZIP, SH, ELF]) {
+      const body = new Uint8Array(100_000); body.set(fake)
+      const { d, dir, settle } = engine(() => video(body, 'video/mp4'))
+      d.add([req()])
+      const x = await settle(ID)
+      expect(x).toMatchObject({ state: 'error', error: 'server', done: 0 })
+      expect(fs.readdirSync(dir)).toEqual([])
+      expect(d.localFile('acc-1', 'movie', '42')).toBeNull()
+    }
+  })
+  it('un tout petit fichier qui n\'est pas une vidéo n\'est pas écrit non plus', async () => {
+    const { d, dir, settle } = engine(() => video(new Uint8Array([0x4d, 0x5a, 1, 2]), 'video/mp4'))
+    d.add([req()])
+    expect((await settle(ID)).error).toBe('server')
+    expect(fs.readdirSync(dir)).toEqual([])
+  })
+  it('refuse une page d\'erreur du serveur', async () => {
+    const { d, dir, settle } = engine(() => video(HTML, 'text/html'))
+    d.add([req()])
+    expect((await settle(ID)).error).toBe('server')
+    expect(fs.readdirSync(dir)).toEqual([])
+  })
+  it('refuse un fichier trop gros, ou s\'il manque de la place', async () => {
+    const huge = engine(() => new Response(MKV, { headers: { 'content-type': 'video/x-matroska', 'content-length': String(21 * 1024 ** 3) } }))
+    huge.d.add([req()])
+    expect((await huge.settle(ID)).error).toBe('size')
+    const full = engine(() => video(MKV), { free: 100 })
+    full.d.add([req()])
+    expect((await full.settle(ID)).error).toBe('space')
+  })
+  it('reprend là où il s\'était arrêté (Range), en revérifiant le début déjà reçu', async () => {
+    const body = new Uint8Array(100_000); body.set(MP4)
+    let asked = ''
+    const { d, dir, settle } = engine((h) => {
+      asked = h.Range || ''
+      return h.Range ? video(body.subarray(40_000), 'video/mp4', 206) : video(body, 'video/mp4')
+    })
+    fs.writeFileSync(path.join(dir, 'movie-42.mkv.part'), body.subarray(0, 40_000))
+    d.add([req()])
+    expect((await settle(ID)).state).toBe('done')
+    expect(asked).toBe('bytes=40000-')
+    expect(Buffer.compare(fs.readFileSync(path.join(dir, 'movie-42.mkv')), Buffer.from(body))).toBe(0)
+  })
+  it('un début déjà reçu qui n\'est pas une vidéo est jeté', async () => {
+    const { d, dir, settle, urls } = engine(() => video(MKV))
+    const bad = new Uint8Array(1000); bad.set(EXE)
+    fs.writeFileSync(path.join(dir, 'movie-42.mkv.part'), bad)
+    d.add([req()])
+    expect((await settle(ID)).error).toBe('server')
+    expect(urls).toEqual([]) // rien n'est même demandé au serveur
+    expect(fs.readdirSync(dir)).toEqual([])
+  })
+  it('ignore les demandes refusées (format, identifiant)', () => {
+    const { d } = engine(() => null)
+    d.add([req({ ext: 'exe' }), req({ streamId: '../x' }), { kind: 'live' }])
+    expect(d.list()).toEqual([])
+  })
+  it('attend pendant une lecture, puis reprend', async () => {
+    const body = new Uint8Array(50_000); body.set(MKV)
+    const { d, settle } = engine(() => video(body))
+    d.hold(true)
+    d.add([req()])
+    await new Promise((r) => setTimeout(r, 50))
+    expect(d.list()[0].state).toBe('queued')
+    d.hold(false)
+    expect((await settle(ID)).state).toBe('done')
+  })
+  it('supprimer efface le fichier', async () => {
+    const body = new Uint8Array(50_000); body.set(MKV)
+    const { d, dir, settle } = engine(() => video(body))
+    d.add([req()])
+    await settle(ID)
+    await d.remove(ID)
+    expect(d.list()).toEqual([])
+    expect(fs.readdirSync(dir)).toEqual([])
+  })
+  it('redirection refusée (réseau local) : rien n\'est téléchargé', async () => {
+    const { d, dir, settle } = engine(() => null) // guardedFetch renvoie null quand il refuse
+    d.add([req()])
+    expect((await settle(ID)).error).toBe('server')
+    expect(fs.readdirSync(dir)).toEqual([])
+  })
+})

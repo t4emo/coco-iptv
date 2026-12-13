@@ -8,6 +8,7 @@ const player = require('./player.cjs')
 const tmdb = require('./tmdb.cjs')
 const { accounts, kv, cache, secrets } = require('./store.cjs')
 const { isLocalHost, guardedFetch } = require('./netguard.cjs')
+const { createDownloads } = require('./downloads.cjs')
 const i18n = require('./i18n.cjs')
 const { t } = i18n
 
@@ -182,6 +183,12 @@ async function handleImage(request) {
 }
 
 // ---------- IPC ----------
+let downloads = null
+/** dossier « Coco IPTV » des Vidéos de l'utilisateur (à défaut, celui du profil de l'application) */
+function downloadsDir() {
+  try { return path.join(app.getPath('videos'), 'Coco IPTV') } catch { return path.join(app.getPath('userData'), 'Downloads') }
+}
+
 function strip(userInfo) {
   if (!userInfo || typeof userInfo !== 'object') return null
   const { password, ...rest } = userInfo
@@ -270,6 +277,8 @@ function registerIpc() {
   ipcMain2.handle('player:play', (_e, req) => {
     const account = accounts.get(String(req?.accountId))
     const url = xtream.streamUrl(account, req?.kind, req?.streamId, req?.ext)
+    // film ou épisode téléchargé : le fichier du dossier Vidéos (chemin trouvé ici, jamais reçu de l'interface)
+    const local = req?.kind === 'live' ? null : downloads.localFile(String(req?.accountId), req?.kind, String(req?.streamId))
     const sid = /^[\w-]{1,64}$/.test(String(req?.sid)) ? String(req.sid) : crypto.randomUUID()
     const ui = { subtitle: String(req?.ui?.subtitle || ''), live: req?.kind === 'live', hasNext: !!req?.ui?.hasNext, lang: i18n.valid(req?.ui?.lang) || i18n.getLang() }
     // le volume choisi dans le lecteur est retenu ici, sans passer par l'interface
@@ -278,9 +287,27 @@ function registerIpc() {
       else send(channel, data)
     }
     const volume = Number(kv.get('playerVolume') ?? 100)
-    return player.play({ url, title: req?.title, startAt: req?.startAt, key: String(req?.key || ''), sid, prefs: req?.prefs, ui, volume, auto: req?.auto === true, screens: screensNow() }, relay)
+    return player.play({ url: local || url, local: !!local, title: req?.title, startAt: req?.startAt, key: String(req?.key || ''), sid, prefs: req?.prefs, ui, volume, auto: req?.auto === true, screens: screensNow() }, relay)
   })
   ipcMain2.handle('player:stop', () => player.stop())
+
+  // ---------- téléchargements (electron/downloads.cjs) ----------
+  downloads = createDownloads({
+    dir: downloadsDir(),
+    load: () => kv.get('downloads'),
+    save: (items) => kv.set('downloads', items),
+    account: (id) => accounts.get(id),
+    streamUrl: xtream.streamUrl,
+    guardedFetch,
+    emit: (items) => send('downloads:changed', items),
+  })
+  ipcMain2.handle('downloads:list', () => downloads.list())
+  ipcMain2.handle('downloads:add', (_e, reqs) => downloads.add(reqs))
+  ipcMain2.handle('downloads:pause', (_e, id) => downloads.pause(id))
+  ipcMain2.handle('downloads:resume', (_e, id) => downloads.resume(id))
+  ipcMain2.handle('downloads:remove', (_e, id) => downloads.remove(id))
+  ipcMain2.handle('downloads:hold', (_e, on) => downloads.hold(on === true))
+  ipcMain2.handle('downloads:space', () => downloads.space())
 
   ipcMain2.handle('display:get', () => ({ ...display.prefs(), factor: win ? display.factor(win) : 1 }))
   ipcMain2.handle('display:set', (_e, patch) => display.set({

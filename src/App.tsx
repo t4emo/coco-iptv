@@ -11,6 +11,7 @@ import { Browse } from './screens/Browse'
 import { MovieDetail, SeriesDetail } from './screens/Details'
 import { MyList, Search, SettingsScreen } from './screens/Other'
 import { CompanyScreen, PersonScreen } from './screens/People'
+import { DownloadsScreen } from './screens/Downloads'
 import { RemoteLaunch } from './components/RemoteQr'
 import { ServerBanner } from './components/ServerBanner'
 import { remoteAvailable } from './lib/remote'
@@ -112,6 +113,7 @@ const Screen = memo(function Screen({ route }: { route: Route }) {
     case 'show': return <SeriesDetail id={route.id} />
     case 'search': return <Search />
     case 'mylist': return <MyList />
+    case 'downloads': return <DownloadsScreen />
     case 'settings': return <SettingsScreen />
     case 'person': return <PersonScreen id={route.id} query={route.query} />
     case 'company': return <CompanyScreen id={route.id} label={route.label} />

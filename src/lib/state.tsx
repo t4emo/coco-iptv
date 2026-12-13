@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { App as CapApp } from '@capacitor/app'
 import { adultLocked, api, errMsg, isAndroid, type PlayerEvent } from './api'
 import { uuid } from './uuid'
+import { watchDownloads } from './downloads'
 import { closeTvKeyboard, tvKeyboardOpen } from '../components/TvKeyboard'
 import { tvSelectOpen } from '../components/Select'
 import { searchKey } from './spatialNav'
@@ -399,6 +400,15 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', again); window.removeEventListener('online', again) }
   }, [account.id])
 
+  // téléchargements : la liste suit le moteur ; ils reprennent quelques secondes après la fin d'une lecture
+  // (pas entre deux épisodes enchaînés)
+  useEffect(() => { watchDownloads(api.downloads) }, [])
+  const releaseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const releaseDownloads = useCallback(() => {
+    clearTimeout(releaseTimer.current)
+    releaseTimer.current = setTimeout(() => { if (!current.current) void api.downloads?.hold(false).catch(() => {}) }, 4000)
+  }, [])
+
   const play = useCallback((t: PlayTarget) => {
     const sid = uuid()
     let req: Parameters<typeof api.player.play>[0]
@@ -440,6 +450,9 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
     sessions.current.set(sid, session)
     current.current = session
     setNowPlaying(req.key)
+    // un seul téléchargement à la fois, en pause pendant la lecture (une connexion chez le fournisseur)
+    clearTimeout(releaseTimer.current)
+    void api.downloads?.hold(true).catch(() => {})
     api.player.play(req)
       .then((r) => {
         // lecteur fermé avant l'arrivée de l'épisode suivant : rien n'est relancé
@@ -452,11 +465,11 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
       })
       .catch((e) => {
         sessions.current.delete(sid)
-        if (current.current?.sid === sid) { current.current = null; setNowPlaying(null) }
+        if (current.current?.sid === sid) { current.current = null; setNowPlaying(null); releaseDownloads() }
         toast(errMsg(e), 'error')
         void checkRef.current() // serveur coupé ? le bandeau le dira
       })
-  }, [account.id, catalog.liveCats, catalog.live, toast, metasKey])
+  }, [account.id, catalog.liveCats, catalog.live, toast, metasKey, releaseDownloads])
 
   useEffect(() => {
     const entry = (e: PlayerEvent): Progress | null => {
@@ -487,6 +500,7 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
       if (!s || !c || c.sid !== e.sid) return
       current.current = null
       setNowPlaying(null)
+      releaseDownloads()
       // « Chaîne précédente » demandée dans le lecteur
       if (c.target.kind === 'live' && e.next && s.prev) play({ kind: 'live', stream: s.prev })
       if (c.target.kind === 'episode' && (e.goto || e.next || (e.eof && settingsRef.current.autoNext))) {
@@ -500,7 +514,7 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
     })
     const offErr = api.player.onError((e) => { toast(e.message || tx('errors.player'), 'error'); void checkRef.current() })
     return () => { offP(); offE(); offErr() }
-  }, [play, toast, pendingKey])
+  }, [play, toast, pendingKey, releaseDownloads])
 
   // ---------- actualisation ----------
   const refresh = useCallback(async () => {

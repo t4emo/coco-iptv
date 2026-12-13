@@ -25,8 +25,9 @@ function isLocalHost(host) {
  * Télécharge une image d'Internet sans jamais toucher le réseau local : chaque étape d'une redirection est
  * vérifiée, et l'adresse réelle du nom (DNS) aussi (« 192-168-0-1.nip.io » pointe vers la box Internet).
  * `allowed` : hôtes autorisés malgré tout (serveur IPTV d'un profil installé chez soi). Renvoie null si refusé.
+ * `headers` : en-têtes envoyés à chaque étape (téléchargements : reprise avec « Range »).
  */
-async function guardedFetch(url, { allowed = () => false, fetchFn = fetch, lookup = require('node:dns').promises.lookup, signal } = {}) {
+async function guardedFetch(url, { allowed = () => false, fetchFn = fetch, lookup = require('node:dns').promises.lookup, signal, headers } = {}) {
   for (let hop = 0; hop < 4; hop++) {
     const u = new URL(url)
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
@@ -37,7 +38,7 @@ async function guardedFetch(url, { allowed = () => false, fetchFn = fetch, looku
       try { addrs = await lookup(name, { all: true }) } catch { return null }
       if (addrs.some((a) => isLocalHost(a.address))) return null
     }
-    const res = await fetchFn(url, { redirect: 'manual', signal })
+    const res = await fetchFn(url, { redirect: 'manual', signal, ...(headers ? { headers } : {}) })
     const loc = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null
     if (!loc) return res
     try { await res.body?.cancel() } catch {}

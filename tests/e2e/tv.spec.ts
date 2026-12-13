@@ -147,6 +147,33 @@ test('fiche d’un film : Lecture sélectionné d’office, OK lance la lecture,
   await expect(page.locator('.screen:not([hidden]) .poster').first()).toBeVisible()
 })
 
+test('téléchargement à la télécommande : film, épisode, puis page « Téléchargements »', async ({ page }) => {
+  await login(page)
+  await menu(page, 'Films')
+  await openFirstCategory(page)
+  await goTo(page, 'ArrowRight', (f) => f.cls.includes('poster'), 20)
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await focused(page)).text).toMatch(/^(Lecture|Reprendre)$/)
+  await goTo(page, 'ArrowRight', (f) => f.text === 'Télécharger')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: 'Téléchargé' })).toBeVisible({ timeout: 10000 })
+  await page.keyboard.press('Escape')
+  await menu(page, 'Séries')
+  await openFirstCategory(page)
+  await goTo(page, 'ArrowRight', (f) => f.cls.includes('poster'), 20)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: /Lecture S1 E1|Reprendre/ })).toBeVisible()
+  // l'icône de téléchargement d'un épisode : flèche de droite depuis l'épisode
+  await goTo(page, 'ArrowDown', (f) => f.cls.startsWith('episode'), 20)
+  await page.keyboard.press('ArrowRight')
+  expect((await focused(page)).cls).toContain('ep-dl')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Téléchargement ajouté')).toBeVisible()
+  await menu(page, 'Téléchargements')
+  await expect(page.getByRole('heading', { name: 'Téléchargements' })).toBeVisible()
+  await expect(page.locator('.dl-row')).toHaveCount(2)
+})
+
 /** Numéro de la chaîne sélectionnée dans la liste */
 const selNum = async (page: Page) => Number((await page.locator('.channel.on .ch-num').textContent()) || 0)
 

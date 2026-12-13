@@ -9,6 +9,7 @@ import { duration, episodeQueue, episodeTitle, firstBackdrop, rating, remaining,
 import { Empty, Img, ProgressBar, Rating, Row, Spinner } from '../components/ui'
 import { MovieCard, SeriesCard } from './Home'
 import { Names } from './People'
+import { DownloadButton, EpisodeDownload, SeasonDownload, episodeRequest } from './Downloads'
 // « tx » : « t » désigne déjà la fiche TMDB dans ces écrans
 import { t as tx, tn, tr, useT } from '../lib/i18n'
 import type { Episode, SeriesInfo, TmdbCastMember, TmdbDetails, VodInfo } from '../types'
@@ -121,7 +122,7 @@ function People({ tmdb, text }: { tmdb?: { id: number; name: string }[]; text?: 
 
 // ---------------------------------------------------------------- Films
 export function MovieDetail({ id }: { id: number }) {
-  const { catalog, play, isFav, toggleFav, progress } = useApp()
+  const { catalog, play, isFav, toggleFav, progress, account } = useApp()
   useT()
   const m = catalog.vod.find((x) => x.stream_id === id)
   const { data, error } = useInfo<VodInfo>('get_vod_info', { vod_id: id })
@@ -179,6 +180,7 @@ export function MovieDetail({ id }: { id: number }) {
               </>
             ) : <button className="btn primary" onClick={() => go(0)}><Play size={18} fill="currentColor" />{tx('common.play')}</button>}
             <button className="btn glass" onClick={() => toggleFav(`movie:${id}`)}>{fav ? <Check size={18} /> : <Plus size={18} />}{tx('common.myList')}</button>
+            <DownloadButton req={{ accountId: account.id, kind: 'movie', streamId: String(id), ext: String(ext || 'mp4'), title, subtitle, image: poster }} />
             {trailer && <button className="btn glass" onClick={() => api.openTrailer(trailer)}><MonitorPlay size={18} />{tx('common.trailer')}</button>}
           </div>
           <dl className="credits">
@@ -201,7 +203,7 @@ export function MovieDetail({ id }: { id: number }) {
 
 // ---------------------------------------------------------------- Séries
 export function SeriesDetail({ id }: { id: number }) {
-  const { catalog, play, isFav, toggleFav, progress } = useApp()
+  const { catalog, play, isFav, toggleFav, progress, account } = useApp()
   useT()
   const s = catalog.series.find((x) => x.series_id === id)
   const { data, error } = useInfo<SeriesInfo>('get_series_info', { series_id: id })
@@ -274,6 +276,7 @@ export function SeriesDetail({ id }: { id: number }) {
             {seasons.map((n) => (
               <button key={n} className={season === n ? 'on' : ''} onClick={() => setSeason(n)}>{tx('details.season', { n })}</button>
             ))}
+            <SeasonDownload reqs={episodes.map((e) => episodeRequest(account.id, series, e, title))} />
           </div>
         )}
         <div className="episode-list">
@@ -282,7 +285,8 @@ export function SeriesDetail({ id }: { id: number }) {
             const ratio = p ? p.position / p.duration : 0
             const epTitle = episodeTitle(e)
             return (
-              <button key={e.id} className={`episode ${ratio >= 0.95 ? 'seen' : ''}`} onClick={() => playEp(e, ratio > 0 && ratio < 0.95 ? Math.max(0, p.position - 5) : 0)}>
+              <div key={e.id} className="episode-row">
+              <button className={`episode ${ratio >= 0.95 ? 'seen' : ''}`} onClick={() => playEp(e, ratio > 0 && ratio < 0.95 ? Math.max(0, p.position - 5) : 0)}>
                 <div className="ep-thumb">
                   <Img src={e.info?.movie_image || s.cover} alt={epTitle} />
                   <div className="ep-play"><Play size={20} fill="currentColor" /></div>
@@ -295,6 +299,8 @@ export function SeriesDetail({ id }: { id: number }) {
                   {e.info?.plot && <p className="muted clamp-2">{e.info.plot}</p>}
                 </div>
               </button>
+              <EpisodeDownload req={episodeRequest(account.id, series, e, title)} />
+              </div>
             )
           })}
         </div>

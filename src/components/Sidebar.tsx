@@ -1,6 +1,7 @@
-import { Bookmark, Clapperboard, Home, Search, Settings, Tv, Library } from 'lucide-react'
+import { Bookmark, Clapperboard, HardDriveDownload, Home, Search, Settings, Tv, Library } from 'lucide-react'
 import { useApp, useStack } from '../lib/state'
 import { useT, type TKey } from '../lib/i18n'
+import { useDownloads } from '../lib/downloads'
 import type { Route } from '../types'
 
 // short : nom plus court pour les onglets en bas de l'écran d'un natel (data-short, affiché par styles.css)
@@ -19,13 +20,16 @@ export function Sidebar() {
   const t = useT()
   const base = stack[0].name
   const active = (m: Route['name'][]) => m.includes(base)
+  // « Téléchargements » apparaît dès qu'il y en a un (sur un natel : depuis « Ma liste », la barre est pleine)
+  const downloads = useDownloads().some((x) => x.accountId === account.id)
+  const items = downloads ? [...ITEMS, { route: { name: 'downloads' } as Route, label: 'dl.title' as TKey, short: 'dl.short' as TKey, icon: HardDriveDownload, match: ['downloads'] as Route['name'][] }] : ITEMS
   return (
     <nav className="sidebar" data-nav-group="">
       <div className="brand" title="Coco IPTV">
         <div className="brand-mark">C</div>
       </div>
       <div className="nav-items">
-        {ITEMS.map(({ route, label, short, icon: Icon, match }) => (
+        {items.map(({ route, label, short, icon: Icon, match }) => (
           <button key={label} className={`nav-item ${active(match) ? 'active' : ''}`} data-tab={route.name} data-nav-current={active(match) || undefined}
             onClick={() => root(route)}>
             <Icon size={21} strokeWidth={1.8} />

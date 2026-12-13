@@ -57,6 +57,31 @@ test('série : saisons et épisodes', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Saison 1' })).toBeVisible()
 })
 
+test('téléchargement : film, saison, page « Téléchargements », lecture puis suppression', async ({ page }) => {
+  await login(page)
+  await nav(page, 'Films')
+  await page.locator('.poster').first().click()
+  await page.getByRole('button', { name: 'Télécharger', exact: true }).click()
+  await expect(page.getByText('Téléchargement ajouté')).toBeVisible()
+  // l'aperçu simule le téléchargement en quelques secondes
+  await expect(page.getByRole('button', { name: 'Téléchargé' })).toBeVisible({ timeout: 10000 })
+  await nav(page, 'Séries')
+  await page.locator('.poster').first().click()
+  await page.getByRole('button', { name: 'Télécharger la saison' }).click()
+  await expect(page.getByText(/épisodes? ajoutés?/)).toBeVisible()
+  await nav(page, 'Téléchargements')
+  await expect(page.getByRole('heading', { name: 'Téléchargements' })).toBeVisible()
+  await expect(page.getByText(/utilisés · .* libres/)).toBeVisible()
+  const movie = page.locator('.dl-row').last()
+  await movie.getByRole('button', { name: 'Lecture' }).click()
+  await expect(page.getByText(/Lecture avec/)).toBeVisible()
+  // supprimer demande une confirmation
+  await movie.getByRole('button', { name: 'Supprimer' }).click()
+  await movie.getByRole('button', { name: 'Supprimer ?' }).click()
+  await expect(page.locator('.dl-row')).not.toHaveCount(0)
+  await expect(page.locator('.dl-row', { hasText: 'Zone Interdite' })).toHaveCount(0)
+})
+
 test('série : « Continuer à regarder » relance l’épisode directement, sans passer par la fiche', async ({ page }) => {
   await login(page)
   await nav(page, 'Séries')

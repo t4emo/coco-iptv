@@ -130,7 +130,8 @@ const uiOpts = (o) => [
  * @param {(event: string, data: object) => void} emit
  */
 function play(o, emit) {
-  if (!/^https?:\/\//i.test(o.url)) throw new Error(i18n.t('playRefused', [], langOf(o)))
+  // un lien Internet, ou un fichier téléchargé (chemin absolu trouvé par le moteur, electron/downloads.cjs)
+  if (o.local ? !path.isAbsolute(String(o.url)) : !/^https?:\/\//i.test(o.url)) throw new Error(i18n.t('playRefused', [], langOf(o)))
   const { mpv, vlc, mpvFonts } = detect()
   const engine = o.prefs?.engine === 'vlc' && vlc ? 'vlc' : mpv ? 'mpv' : vlc ? 'vlc' : null
   if (!engine) throw new Error(i18n.t('noPlayer', [], langOf(o)))

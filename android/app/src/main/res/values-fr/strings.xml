@@ -66,4 +66,6 @@
     <string name="lang_ro">Roumain</string>
     <string name="lang_hu">Hongrois</string>
     <string name="lang_cs">Tchèque</string>
+    <string name="download_channel">Téléchargements</string>
+    <string name="download_title">Téléchargement en cours</string>
 </resources>

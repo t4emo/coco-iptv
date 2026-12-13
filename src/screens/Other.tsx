@@ -1,7 +1,8 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { Bookmark, CheckCircle2, Film, History, HomeIcon, KeyRound, LayoutGrid, LogOut, RefreshCw, Search as SearchIcon, ShieldCheck, ShieldAlert, Smartphone, Trash2, X } from 'lucide-react'
+import { Bookmark, CheckCircle2, Film, HardDriveDownload, History, HomeIcon, KeyRound, LayoutGrid, LogOut, RefreshCw, Search as SearchIcon, ShieldCheck, ShieldAlert, Smartphone, Trash2, X } from 'lucide-react'
 import { adultLocked, api, errMsg, isDemo, isNative, type DisplayPrefs } from '../lib/api'
 import { useApp } from '../lib/state'
+import { useDownloads } from '../lib/downloads'
 import { LANGS, NO_SUBS } from '../lib/langs'
 import { catLabel, fuzzyMatch, looseScore, norm, normName, searchWords } from '../lib/utils'
 import { genreOf } from '../lib/genres'
@@ -271,16 +272,20 @@ export function Search() {
 
 // ---------------------------------------------------------------- Ma liste
 export function MyList() {
-  const { favorites, catalog } = useApp()
+  const { favorites, catalog, account, push } = useApp()
   useT()
   const byKey = useMemo(() => new Map<string, VodStream | SeriesItem>([
     ...catalog.vod.map((m) => [`movie:${m.stream_id}`, m] as const),
     ...catalog.series.map((x) => [`series:${x.series_id}`, x] as const),
   ]), [catalog])
   const items = useMemo(() => favorites.map((k) => byKey.get(k)).filter(Boolean) as (VodStream | SeriesItem)[], [favorites, byKey])
+  const downloads = useDownloads().filter((x) => x.accountId === account.id).length
   return (
     <div className="page mylist">
       <h1 className="page-title pad">{t('common.myList')}</h1>
+      {downloads > 0 && (
+        <div className="pad mylist-dl"><button className="btn glass" onClick={() => push({ name: 'downloads' })}><HardDriveDownload size={18} />{t('dl.title')} · {downloads}</button></div>
+      )}
       {items.length === 0
         ? <Empty icon={<Bookmark size={40} />} title={t('mylist.emptyTitle')} text={t('mylist.emptyText')} />
         : <div className="pad"><Grid items={items} render={(x) => ('series_id' in x ? <SeriesCard key={`s${x.series_id}`} s={x} /> : <MovieCard key={`m${x.stream_id}`} m={x} />)} /></div>}

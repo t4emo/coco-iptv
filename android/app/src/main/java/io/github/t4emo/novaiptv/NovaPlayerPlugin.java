@@ -33,6 +33,9 @@ public class NovaPlayerPlugin extends Plugin implements PlayerActivity.Events {
         }
         PlayerActivity.Options o = new PlayerActivity.Options();
         o.url = raw;
+        // film ou épisode téléchargé : VLC lit le fichier gardé sur l'appareil (trouvé ici par son identifiant)
+        java.io.File local = NovaDownloads.get(getContext()).localFile(call.getString("localId"));
+        if (local != null) o.url = Uri.fromFile(local).toString();
         o.sid = call.getString("sid", "");
         o.title = call.getString("title", "Coco IPTV");
         o.subtitle = call.getString("subtitle", "");

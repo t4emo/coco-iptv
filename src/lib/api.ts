@@ -2,7 +2,8 @@
 // Dans un simple navigateur (aperçu de développement), un mode démo parle directement au faux serveur.
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { uuid } from './uuid'
-import { nativePlayOptions, type NativePlayOptions } from './nativePlay'
+import { downloadUrl, nativePlayOptions, type NativePlayOptions } from './nativePlay'
+import { checkDownload, nextDownload, type DownloadItem, type DownloadRequest } from './downloads'
 import { tmdbClient } from './tmdbClient'
 import { cacheable, checkCall, LIST_ACTIONS, normalizeServer, youtubeId } from './xtream'
 import { isLocalHost } from './netguard'
@@ -61,6 +62,8 @@ interface NovaApi {
     takeSaved?(sid?: string): Promise<{ sid: string; position: number; duration: number; at: number } | null>
   }
   store: { get<T = unknown>(key: string): Promise<T | null>; set(key: string, value: unknown): Promise<void> }
+  /** Films et épisodes gardés sur l'appareil ; absent sur les anciennes versions du moteur PC */
+  downloads?: DownloadsApi
   tmdb: {
     status(): Promise<{ configured: boolean; encrypted?: boolean }>
     setKey(key: string): Promise<void>
@@ -88,6 +91,19 @@ interface NovaApi {
   setUiLang?: (lang: 'fr' | 'en') => Promise<void> | void
 }
 
+export interface DownloadsApi {
+  list(): Promise<DownloadItem[]>
+  add(reqs: DownloadRequest[]): Promise<void>
+  pause(id: string): Promise<void>
+  resume(id: string): Promise<void>
+  remove(id: string): Promise<void>
+  /** vrai pendant une lecture : le téléchargement en cours attend (une seule connexion chez le fournisseur) */
+  hold(on: boolean): Promise<void>
+  /** place libre sur l'appareil (null : inconnue) et place prise par les téléchargements, en octets */
+  space(): Promise<{ free: number | null; used: number }>
+  onChange(cb: (items: DownloadItem[]) => void): Unsub
+}
+
 declare global {
   interface Window { nova?: NovaApi }
 }
@@ -112,6 +128,21 @@ interface NovaPlayerPlugin {
   takeSaved(o: { sid?: string }): Promise<{ sid?: string; position?: number; duration?: number; at?: number }>
 }
 const NovaPlayer = isNative ? registerPlugin<NovaPlayerPlugin>('NovaPlayer') : null
+
+/** Téléchargements d'Android et de l'iPad (NovaDownloads) : file d'attente et fichiers gérés par le système,
+ *  pour continuer quand l'application est en arrière-plan. Le lien (avec le mot de passe) n'est jamais écrit
+ *  sur le disque : après un redémarrage, l'application le redonne pour reprendre. */
+interface NovaDownloadsPlugin {
+  list(): Promise<{ items: DownloadItem[] }>
+  add(o: { items: (DownloadRequest & { url: string })[] }): Promise<void>
+  pause(o: { id: string }): Promise<void>
+  resume(o: { id: string; url: string }): Promise<void>
+  remove(o: { id: string }): Promise<void>
+  hold(o: { on: boolean }): Promise<void>
+  space(): Promise<{ free?: number; used?: number }>
+  addListener(event: 'change', cb: (e: { items: DownloadItem[] }) => void): Promise<{ remove(): Promise<void> }>
+}
+const NovaDownloads = isNative ? registerPlugin<NovaDownloadsPlugin>('NovaDownloads') : null
 
 /** Trousseau d'iOS (mots de passe, clé TMDB) : chiffré par le système, propre à cet iPad. */
 interface NovaKeychainPlugin {
@@ -346,6 +377,7 @@ function demoApi(): NovaApi {
       get: async (k) => ls.get(k, null),
       set: async (k, v) => ls.set(k, v),
     },
+    downloads: NovaDownloads ? nativeDownloads(NovaDownloads, full) : demoDownloads(),
     tmdb: {
       status: async () => {
         if (await secret.get('tmdb')) return { configured: true, encrypted: true }
@@ -380,6 +412,69 @@ function demoApi(): NovaApi {
       if (!id) throw new Error(t('errors.badTrailer'))
       window.open(`https://www.youtube.com/watch?v=${id}`, '_blank')
     },
+  }
+}
+
+/** Android et iPad : le lien est construit ici (comme pour la lecture), la file d'attente est native. */
+function nativeDownloads(plugin: NovaDownloadsPlugin, full: (id: string) => Promise<{ server: string; username: string; password: string }>): DownloadsApi {
+  const list = async () => (await plugin.list()).items ?? []
+  return {
+    list,
+    add: async (reqs) => {
+      const items: (DownloadRequest & { url: string })[] = []
+      for (const r of reqs) {
+        const ok = checkDownload(r)
+        if (ok) items.push({ ...ok, url: downloadUrl(await full(ok.accountId), ok) })
+      }
+      if (items.length) await plugin.add({ items })
+    },
+    pause: async (id) => { await plugin.pause({ id }) },
+    resume: async (id) => {
+      const ok = checkDownload((await list()).find((x) => x.id === id))
+      if (ok) await plugin.resume({ id, url: downloadUrl(await full(ok.accountId), ok) })
+    },
+    remove: async (id) => { await plugin.remove({ id }) },
+    hold: async (on) => { await plugin.hold({ on }) },
+    space: async () => { const r = await plugin.space(); return { free: r.free ?? null, used: r.used ?? 0 } },
+    onChange: (cb) => {
+      const h = plugin.addListener('change', (e) => cb(e.items ?? []))
+      return () => { void h.then((x) => x.remove()) }
+    },
+  }
+}
+
+/** Aperçu navigateur (mode démo et tests) : téléchargement simulé, rien n'est écrit. */
+function demoDownloads(): DownloadsApi {
+  let items: DownloadItem[] = []
+  let held = false
+  const subs = new Set<(x: DownloadItem[]) => void>()
+  const emit = () => { const copy = items.map((x) => ({ ...x })); subs.forEach((f) => f(copy)) }
+  const set = (id: string, patch: Partial<DownloadItem>) => { items = items.map((x) => (x.id === id ? { ...x, ...patch } : x)); emit() }
+  const SIZE = 1.5 * 1024 ** 3
+  setInterval(() => {
+    const run = items.find((x) => x.state === 'running')
+    if (run && held) return set(run.id, { state: 'queued' })
+    if (run) return set(run.id, run.done + SIZE / 8 >= SIZE ? { state: 'done', done: SIZE, size: SIZE } : { done: run.done + SIZE / 8, size: SIZE })
+    const next = nextDownload(items, held)
+    if (next) set(next.id, { state: 'running' })
+  }, 400)
+  return {
+    list: async () => items.map((x) => ({ ...x })),
+    add: async (reqs) => {
+      const now = Date.now()
+      reqs.forEach((r, i) => {
+        const ok = checkDownload(r)
+        const id = ok && `${ok.accountId}:${ok.kind}:${ok.streamId}`
+        if (ok && id && !items.some((x) => x.id === id)) items = [...items, { ...ok, id, state: 'queued', done: 0, size: 0, addedAt: now + i }]
+      })
+      emit()
+    },
+    pause: async (id) => set(id, { state: 'paused' }),
+    resume: async (id) => set(id, { state: 'queued', error: undefined }),
+    remove: async (id) => { items = items.filter((x) => x.id !== id); emit() },
+    hold: async (on) => { held = on },
+    space: async () => ({ free: 41 * 1024 ** 3, used: items.reduce((n, x) => n + x.done, 0) }),
+    onChange: (cb) => { subs.add(cb); return () => subs.delete(cb) },
   }
 }
 

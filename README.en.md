@@ -57,6 +57,8 @@ or paste your M3U link `get.php?username=…&password=…`.
 
 **Also**
 
+- Download movies and episodes (or a whole season) to watch them offline.
+  Only real video files are kept: the start of each file is checked before anything is written.
 - Several profiles (servers or accounts), password encrypted by the operating system.
 - Adult categories can be hidden.
 - The catalog opens instantly, even when the server is slow.

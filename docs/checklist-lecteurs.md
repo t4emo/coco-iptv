@@ -42,6 +42,18 @@ ils ont besoin d'un vrai écran et d'un vrai flux. À faire après chaque mise �
 - [ ] **Chaîne en direct** : démarre (Apple en HLS, ou VLC).
 - [ ] Après un film : **« Continuer à regarder »** sur l'accueil.
 
+## Téléchargements (PC, Android, iPad)
+
+- [ ] Fiche d'un film : **Télécharger**, le pourcentage avance, puis **Téléchargé** ; appui pendant le téléchargement = pause.
+- [ ] Série : **Télécharger la saison**, les épisodes passent un par un ; l'icône d'un épisode marche seule aussi.
+- [ ] Pendant une lecture, le téléchargement **attend**, puis reprend quelques secondes après la fermeture du lecteur.
+- [ ] **Mode avion** : un film téléchargé se lit depuis la page « Téléchargements » (ou sa fiche), avec la reprise.
+- [ ] Android : l'application rangée, le téléchargement continue (notification « Téléchargement en cours »).
+- [ ] iPad : l'application rangée, le téléchargement continue ; à la réouverture, l'état est à jour.
+- [ ] Après avoir fermé l'application en plein téléchargement : **Tout reprendre** le relance là où il était (PC, Android).
+- [ ] **Supprimer** demande une confirmation, puis libère la place affichée en haut de la page.
+- [ ] Box TV : tout se fait à la télécommande (flèche de droite depuis un épisode pour son icône).
+
 ## Téléphone / tablette Android : diffusion (Chromecast)
 
 Seulement avec un Chromecast, une Google TV ou une télé avec Chromecast intégré sur le même Wi-Fi.

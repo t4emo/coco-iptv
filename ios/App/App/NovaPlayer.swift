@@ -15,6 +15,7 @@ class MainViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(NovaPlayerPlugin())
         bridge?.registerPluginInstance(NovaKeychainPlugin())
+        bridge?.registerPluginInstance(NovaDownloadsPlugin())
     }
 }
 
@@ -62,11 +63,15 @@ public class NovaPlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewControll
         }
         // langue de l'application (« fr » ou « en ») ; absente : celle de l'appareil
         let uiLang = NovaText.resolve(call.getString("uiLang"))
-        let appleUrl = web("appleUrl")
-        guard let vlcUrl = web("vlcUrl") else {
+        let webApple = web("appleUrl")
+        guard let webVlc = web("vlcUrl") else {
             call.reject(L("play_refused", lang: uiLang))
             return
         }
+        // film ou épisode téléchargé : le fichier gardé sur l'iPad (trouvé ici par son identifiant, NovaDownloads.swift)
+        let local = NovaDownloadStore.shared.localFile(call.getString("localId"))
+        let vlcUrl = local ?? webVlc
+        let appleUrl = webApple == nil ? nil : (local ?? webApple)
         let title = call.getString("title") ?? "Coco IPTV"
         let subtitle = call.getString("subtitle") ?? ""
         let startAt = call.getDouble("startAt") ?? 0

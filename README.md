@@ -61,6 +61,8 @@ ou collez directement votre lien M3U `get.php?username=…&password=…`.
 
 **Et aussi**
 
+- Téléchargement des films et des épisodes (ou d'une saison entière) pour les regarder sans Internet.
+  Seuls de vrais fichiers vidéo sont gardés : le début de chaque fichier est vérifié avant d'écrire quoi que ce soit.
 - Plusieurs profils (serveurs ou comptes), mot de passe chiffré par le système.
 - Catégories adultes masquées si on le souhaite.
 - Le catalogue s'ouvre tout de suite, même quand le serveur répond lentement.

@@ -30,6 +30,16 @@ contextBridge.exposeInMainWorld('nova', {
     onExit: on('player:exit'),
     onError: on('player:error'),
   },
+  downloads: {
+    list: () => ipcRenderer.invoke('downloads:list'),
+    add: (reqs) => ipcRenderer.invoke('downloads:add', reqs),
+    pause: (id) => ipcRenderer.invoke('downloads:pause', id),
+    resume: (id) => ipcRenderer.invoke('downloads:resume', id),
+    remove: (id) => ipcRenderer.invoke('downloads:remove', id),
+    hold: (on) => ipcRenderer.invoke('downloads:hold', on),
+    space: () => ipcRenderer.invoke('downloads:space'),
+    onChange: on('downloads:changed'),
+  },
   store: {
     get: (key) => ipcRenderer.invoke('store:get', key),
     set: (key, value) => ipcRenderer.invoke('store:set', key, value),

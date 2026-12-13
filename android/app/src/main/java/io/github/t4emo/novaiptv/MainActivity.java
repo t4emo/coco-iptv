@@ -24,6 +24,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NovaPlayerPlugin.class);
         registerPlugin(NovaKeychainPlugin.class);
         registerPlugin(NovaRemotePlugin.class);
+        registerPlugin(NovaDownloadsPlugin.class);
         // box Android TV : l'interface le sait dès son démarrage (« NovaTV » ajouté à l'identité du navigateur),
         // même quand la télécommande a aussi une fonction souris (comme celle des box Formuler)
         if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK)) config = tvConfig();
