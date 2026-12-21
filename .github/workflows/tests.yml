@@ -14,7 +14,7 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25 # tests de l'interface : environ 7 min ici, bien plus lents sur GitHub
     env:
       # les tests remplacent Electron par un faux : inutile de télécharger l'application Electron
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
