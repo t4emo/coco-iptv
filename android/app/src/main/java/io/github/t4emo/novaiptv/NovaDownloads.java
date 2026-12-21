@@ -305,8 +305,12 @@ final class NovaDownloads {
         Item x = find(id);
         if (x == null) return;
         tries.remove(x.id);
-        if (x.state.equals("running")) stop("pause");
-        else if (x.state.equals("queued")) { x.state = "paused"; changed(true); }
+        if (!x.state.equals("running") && !x.state.equals("queued")) return;
+        // affiché tout de suite, même si la connexion met du temps à se couper
+        boolean running = x.state.equals("running");
+        x.state = "paused";
+        changed(true);
+        if (running) stop("pause");
     }
 
     synchronized void resume(String id, String url) {
@@ -481,7 +485,7 @@ final class NovaDownloads {
         boolean kept = items.contains(x);
         if (!kept) deleteFiles(x); // supprimé pendant le téléchargement
         else if (code == null) { /* terminé */ }
-        else if ("pause".equals(reason)) x.state = "paused";
+        else if ("pause".equals(reason)) { if (x.state.equals("running")) x.state = "paused"; } // reprise demandée entre-temps : gardée
         else if ("hold".equals(reason)) x.state = "queued";
         else if (code.equals("network") && (tries.containsKey(x.id) ? tries.get(x.id) : 0) < RETRIES) {
             int n = tries.containsKey(x.id) ? tries.get(x.id) : 0;

@@ -137,6 +137,7 @@ function createDownloads(o) {
   }
 
   const pump = () => {
+    if (active) return // le précédent se termine encore : il relancera la file
     const next = nextDownload(items, held)
     if (next) void run(next.id)
   }
@@ -193,6 +194,8 @@ function createDownloads(o) {
       const out = () => (ws ??= fs.createWriteStream(part, { flags: append ? 'a' : 'w' }))
       let pending = []
       for await (let chunk of res.body) {
+        // arrêté (pause, lecture, suppression) : on n'attend pas que la connexion se ferme d'elle-même
+        if (ctrl.signal.aborted) throw new Stop('network')
         touch()
         done += chunk.length
         if (done > DOWNLOAD_MAX_BYTES || (size > 0 && done > size)) throw new Stop('size')
@@ -207,6 +210,7 @@ function createDownloads(o) {
           pending = []
         }
         if (!out().write(chunk)) await once(ws, 'drain')
+        if (ctrl.signal.aborted) throw new Stop('network')
         set(id, { done })
         progress()
       }
@@ -226,7 +230,8 @@ function createDownloads(o) {
       if (ws) { const w = ws; ws = null; await new Promise((r) => { w.once('close', r); w.destroy() }) }
       const reason = active?.reason
       const code = e instanceof Stop ? e.code : reason === 'stall' || !reason ? 'network' : null
-      if (reason === 'pause') set(id, { state: 'paused' })
+      // pause : déjà affichée ; reprise demandée entre-temps : on la garde
+      if (reason === 'pause') { if (find(id)?.state === 'running') set(id, { state: 'paused' }) }
       else if (reason === 'hold') set(id, { state: 'queued' })
       else if (reason === 'remove') { /* déjà retiré */ }
       else if (code === 'network' && (tries.get(id) || 0) < RETRIES) {
@@ -268,8 +273,11 @@ function createDownloads(o) {
       const x = find(String(id))
       if (!x) return
       tries.delete(x.id)
-      if (x.state === 'running') stop(x.id, 'pause')
-      else if (x.state === 'queued') { set(x.id, { state: 'paused' }); changed() }
+      if (x.state !== 'running' && x.state !== 'queued') return
+      // affiché tout de suite, même si la connexion met du temps à se couper
+      set(x.id, { state: 'paused' })
+      changed()
+      stop(x.id, 'pause')
     },
     resume(id) {
       const x = find(String(id))

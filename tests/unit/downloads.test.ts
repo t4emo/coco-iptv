@@ -289,6 +289,56 @@ describe('PC : téléchargement d\'un film', () => {
     expect(urls).toEqual([]) // rien n'est même demandé au serveur
     expect(fs.readdirSync(dir)).toEqual([])
   })
+  it('pause : affichée tout de suite, et plus rien n\'est écrit, même si la connexion continue d\'envoyer', async () => {
+    // serveur qui envoie sans fin et une connexion qui ne se coupe pas toute seule
+    let sent = 0
+    const endless = () => new Response(new ReadableStream({
+      async pull(c) {
+        await new Promise((r) => setTimeout(r, 5))
+        const b = new Uint8Array(16_384); if (sent === 0) b.set(MKV)
+        sent += b.length
+        c.enqueue(b)
+      },
+    }), { headers: { 'content-type': 'video/x-matroska' } })
+    const { d, dir, settle } = engine(endless)
+    d.add([req()])
+    await settle(ID, ['running'])
+    while (sent < 100_000) await new Promise((r) => setTimeout(r, 5))
+    d.pause(ID)
+    expect(d.list()[0].state).toBe('paused') // sans attendre la connexion
+    await new Promise((r) => setTimeout(r, 100))
+    const size = fs.statSync(path.join(dir, 'movie-42.mkv.part')).size
+    await new Promise((r) => setTimeout(r, 100))
+    expect(fs.statSync(path.join(dir, 'movie-42.mkv.part')).size).toBe(size)
+    expect(d.list()[0].state).toBe('paused')
+  })
+  it('reprise demandée juste après la pause : elle n\'est pas perdue', async () => {
+    const body = new Uint8Array(400_000); body.set(MKV)
+    const slow = () => new Response(new ReadableStream({
+      i: 0,
+      async pull(this: { i: number }, c) {
+        await new Promise((r) => setTimeout(r, 5))
+        if (this.i >= body.length) return c.close()
+        c.enqueue(body.subarray(this.i, this.i + 16_384)); this.i += 16_384
+      },
+    } as UnderlyingDefaultSource & { i: number }), { headers: { 'content-type': 'video/x-matroska', 'content-length': String(body.length) } })
+    const { d, dir, settle } = engine(slow)
+    d.add([req()])
+    await settle(ID, ['running'])
+    await new Promise((r) => setTimeout(r, 30))
+    d.pause(ID)
+    d.resume(ID)
+    expect((await settle(ID, ['done', 'error'])).state).toBe('done')
+    expect(fs.statSync(path.join(dir, 'movie-42.mkv')).size).toBe(400_000)
+  })
+  it('pause et reprise sont aussi immédiates sur Android et iPad', () => {
+    const java = read('android/app/src/main/java/io/github/t4emo/novaiptv/NovaDownloads.java')
+    const swift = read('ios/App/App/NovaDownloads.swift')
+    expect(java).toMatch(/boolean running = x\.state\.equals\("running"\);\s*x\.state = "paused";\s*changed\(true\);\s*if \(running\) stop\("pause"\);/)
+    expect(java).toMatch(/"pause"\.equals\(reason\)\) \{ if \(x\.state\.equals\("running"\)\) x\.state = "paused"; \}/)
+    expect(swift).toMatch(/let running = x\.state == "running"\s*x\.state = "paused"\s*self\.changed\(\)\s*if running \{ self\.stop\("pause"\) \}/)
+    expect(swift).toMatch(/reason == "pause" \{\s*if x\.state == "running" \{ x\.state = "paused" \}/)
+  })
   it('ignore les demandes refusées (format, identifiant)', () => {
     const { d } = engine(() => null)
     d.add([req({ ext: 'exe' }), req({ streamId: '../x' }), { kind: 'live' }])

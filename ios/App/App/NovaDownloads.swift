@@ -301,8 +301,12 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
         q.async {
             guard let x = self.find(id) else { return }
             self.tries[id] = nil
-            if x.state == "running" { self.stop("pause") }
-            else if x.state == "queued" { x.state = "paused"; self.changed() }
+            guard x.state == "running" || x.state == "queued" else { return }
+            // affiché tout de suite, même si la connexion met du temps à se couper
+            let running = x.state == "running"
+            x.state = "paused"
+            self.changed()
+            if running { self.stop("pause") }
         }
     }
 
@@ -460,7 +464,7 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
             if code == nil && x.state == "done" {
                 tries[id] = nil
             } else if reason == "pause" {
-                x.state = "paused"
+                if x.state == "running" { x.state = "paused" } // reprise demandée entre-temps : gardée
             } else if reason == "hold" {
                 x.state = "queued"
             } else if reason == "remove" {

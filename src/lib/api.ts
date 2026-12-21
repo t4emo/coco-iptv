@@ -477,7 +477,7 @@ function demoDownloads(): DownloadsApi {
       })
       emit()
     },
-    pause: async (id) => set(id, { state: 'paused' }),
+    pause: async (id) => { if (items.some((x) => x.id === id && (x.state === 'running' || x.state === 'queued'))) set(id, { state: 'paused' }) },
     resume: async (id) => set(id, { state: 'queued', error: undefined }),
     remove: async (id) => { items = items.filter((x) => x.id !== id); emit() },
     hold: async (on) => { held = on },
