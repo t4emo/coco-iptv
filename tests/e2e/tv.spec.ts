@@ -168,7 +168,7 @@ test('téléchargement à la télécommande : film, épisode, puis page « Tél�
   await page.keyboard.press('ArrowRight')
   expect((await focused(page)).cls).toContain('ep-dl')
   await page.keyboard.press('Enter')
-  await expect(page.getByText('Téléchargement ajouté')).toBeVisible()
+  await expect(page.getByText('Téléchargement ajouté').last()).toBeVisible() // celui du film peut être encore affiché
   await menu(page, 'Téléchargements')
   await expect(page.getByRole('heading', { name: 'Téléchargements' })).toBeVisible()
   await expect(page.locator('.dl-row')).toHaveCount(2)

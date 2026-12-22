@@ -114,13 +114,6 @@ function createWindow() {
     },
   })
   win.once('ready-to-show', () => win.show())
-  // vidéo dans la fenêtre : les touches vont au lecteur, pas à l'interface cachée dessous
-  // (Ctrl, Alt et Cmd restent à Windows et à l'application : Alt+F4 ferme toujours)
-  win.webContents.on('before-input-event', (e, input) => {
-    if (!inside || input.control || input.alt || input.meta) return
-    e.preventDefault()
-    if (input.type === 'keyDown') player.key(input.key)
-  })
   display.attach(win)
   if (DEV_URL) win.loadURL(DEV_URL)
   else win.loadURL(APP_URL)
@@ -191,8 +184,6 @@ async function handleImage(request) {
 
 // ---------- IPC ----------
 let downloads = null
-// lecture dans la fenêtre de Coco IPTV : { wasFull } (plein écran avant la vidéo), sinon null
-let inside = null
 /** dossier « Coco IPTV » des Vidéos de l'utilisateur (à défaut, celui du profil de l'application) */
 function defaultDownloadsDir() {
   try { return path.join(app.getPath('videos'), 'Coco IPTV') } catch { return path.join(app.getPath('userData'), 'Downloads') }
@@ -289,44 +280,6 @@ function registerIpc() {
     const d = player.detect()
     return { mpv: !!d.mpv, vlc: !!d.vlc }
   })
-  // vidéo dans la fenêtre de Coco IPTV : sous Windows. Sous Linux, l'interface repasse devant la vidéo dès que
-  // la fenêtre change de taille (essayé avec X11) : mpv garde sa propre fenêtre
-  const canEmbed = () => process.platform === 'win32'
-  const windowId = () => {
-    const b = win.getNativeWindowHandle()
-    return b.length >= 8 ? b.readBigUInt64LE(0).toString() : b.length >= 4 ? String(b.readUInt32LE(0)) : null
-  }
-  const alive = () => win && !win.isDestroyed()
-  // plein écran AVANT de lancer mpv : la fenêtre ne change plus de taille pendant la vidéo (sauf touche F)
-  const enterInside = async () => {
-    if (inside || !alive()) return
-    inside = { wasFull: win.isFullScreen() }
-    if (win.isFullScreen()) return
-    await new Promise((r) => { win.once('enter-full-screen', r); setTimeout(r, 1500); win.setFullScreen(true) })
-  }
-  const leaveInside = () => {
-    if (!inside) return
-    const was = inside.wasFull
-    inside = null
-    if (alive() && win.isFullScreen() !== was) win.setFullScreen(was)
-  }
-  // bouton « écran » du lecteur : la fenêtre passe sur l'écran suivant (et y reste en plein écran)
-  const nextScreen = () => {
-    const all = screen.getAllDisplays()
-    if (all.length < 2 || !alive()) return
-    const here = screen.getDisplayMatching(win.getBounds())
-    const to = all[(all.findIndex((d) => d.id === here.id) + 1) % all.length].workArea
-    const full = win.isFullScreen()
-    const go = () => {
-      const b = win.getBounds()
-      const w = Math.min(b.width, to.width), h = Math.min(b.height, to.height)
-      win.setBounds({ x: to.x + Math.round((to.width - w) / 2), y: to.y + Math.round((to.height - h) / 2), width: w, height: h })
-      if (full) setTimeout(() => { if (alive()) win.setFullScreen(true) }, 300)
-    }
-    if (!full) return go()
-    win.once('leave-full-screen', () => setTimeout(go, 150))
-    win.setFullScreen(false)
-  }
   // écrans de l'ordinateur (en pixels réels, comme mpv les compte) et celui où se trouve Coco IPTV :
   // le lecteur s'ouvre sur ce même écran, et son bouton « écran » passe aux autres
   const screensNow = () => {
@@ -337,7 +290,7 @@ function registerIpc() {
       return { list: all.map(real), current: Math.max(0, all.findIndex((d) => d.id === here.id)) }
     } catch { return null }
   }
-  ipcMain2.handle('player:play', async (_e, req) => {
+  ipcMain2.handle('player:play', (_e, req) => {
     const account = accounts.get(String(req?.accountId))
     const url = xtream.streamUrl(account, req?.kind, req?.streamId, req?.ext)
     // film ou épisode téléchargé : le fichier du dossier Vidéos (chemin trouvé ici, jamais reçu de l'interface)
@@ -347,24 +300,12 @@ function registerIpc() {
     // le volume choisi dans le lecteur est retenu ici, sans passer par l'interface
     const relay = (channel, data) => {
       if (channel === 'player:volume') kv.set('playerVolume', Math.round(data.volume))
-      else if (channel === 'player:fullscreen') { if (inside && alive()) win.setFullScreen(!win.isFullScreen()) }
-      else if (channel === 'player:screen') { if (inside) nextScreen() }
-      else if (channel === 'player:closed') leaveInside()
       else send(channel, data)
     }
     const volume = Number(kv.get('playerVolume') ?? 100)
-    // la fenêtre est trouvée ici, jamais reçue de l'interface
-    const wid = req?.prefs?.inWindow !== false && canEmbed() && alive() ? windowId() : null
-    // épisode enchaîné tout seul : il va dans le lecteur déjà ouvert (ou nulle part), rien à préparer
-    if (wid && req?.auto !== true) await enterInside()
-    let r
-    try {
-      r = player.play({ url: local || url, local: !!local, title: req?.title, startAt: req?.startAt, key: String(req?.key || ''), sid, prefs: req?.prefs, ui, volume, auto: req?.auto === true, screens: screensNow(), wid }, relay)
-    } catch (e) { leaveInside(); throw e }
-    if (!r.embedded && !r.skipped) leaveInside()
-    return r
+    return player.play({ url: local || url, local: !!local, title: req?.title, startAt: req?.startAt, key: String(req?.key || ''), sid, prefs: req?.prefs, ui, volume, auto: req?.auto === true, screens: screensNow() }, relay)
   })
-  ipcMain2.handle('player:stop', () => { player.stop(); leaveInside() })
+  ipcMain2.handle('player:stop', () => player.stop())
 
   // ---------- téléchargements (electron/downloads.cjs) ----------
   downloads = createDownloads({

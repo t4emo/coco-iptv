@@ -279,7 +279,6 @@ export const en: Record<keyof typeof fr, string> = {
   'settings.iosVlcHint': 'Plays everything, no AirPlay',
   'settings.iosNote': "Apple's player (AirPlay, picture in picture) plays MP4 movies and HLS live streams. MKV, AVI and other formats play in VLC, which also takes over if Apple's player can't play a channel.",
   'settings.autoNext': 'Autoplay next episode',
-  'settings.inWindow': 'Video inside the Coco window',
   'settings.androidVlcHint': 'Plays everything: MKV, AVI, live .ts, HLS…',
   'settings.mpvHint': 'Recommended · subtitles and resume',
   'settings.vlcHint': 'Fallback · no auto resume',

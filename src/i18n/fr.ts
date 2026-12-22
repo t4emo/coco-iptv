@@ -277,7 +277,6 @@ export const fr = {
   'settings.iosVlcHint': 'Lit tout, sans AirPlay',
   'settings.iosNote': "Le lecteur d'Apple (AirPlay, image dans l'image) lit les films MP4 et le direct en HLS. Les MKV, AVI et autres formats sont lus par VLC, qui prend aussi le relais si le lecteur d'Apple n'arrive pas à lire une chaîne.",
   'settings.autoNext': "Enchaîner automatiquement l'épisode suivant",
-  'settings.inWindow': 'Vidéo dans la fenêtre de Coco',
   'settings.androidVlcHint': 'Lit tout : MKV, AVI, direct .ts, HLS…',
   'settings.mpvHint': 'Recommandé · sous-titres et reprise',
   'settings.vlcHint': 'Secours · sans reprise auto',

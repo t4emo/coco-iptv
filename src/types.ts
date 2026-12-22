@@ -149,8 +149,6 @@ export interface Settings {
   alang: string
   subScale: number
   autoNext: boolean
-  /** PC : vidéo dans la fenêtre de Coco IPTV (sinon mpv ouvre sa propre fenêtre) */
-  inWindow: boolean
   hideAdult: boolean
   /** serveur maison (coco-sync) : adresse (« 192.168.1.20:8790 ») et clé ; vides = pas de partage */
   syncUrl: string
