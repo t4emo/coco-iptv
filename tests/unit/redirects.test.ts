@@ -46,8 +46,23 @@ describe('Redirections du serveur IPTV', () => {
     expect(read('ios/App/App/NovaPlayer.swift')).toContain('URLProtocol.registerClass(NovaApiGuard.self)')
     const swift = read('ios/App/App/NovaDownloads.swift')
     expect(swift).toContain('final class NovaApiGuard: URLProtocol')
-    expect(swift).toMatch(/URLSession\(configuration: [^\n]*delegate: NovaRedirectGuard\(home: /)
+    expect(swift).toMatch(/data\(for: [^\n]*delegate: NovaRedirectGuard\(home: host\)\)/)
     expect(swift).toContain('/player_api.php')
+  })
+  it('Android et iPad : les affiches aussi, pas seulement le catalogue', () => {
+    const guard = read('android/app/src/main/java/io/github/t4emo/novaiptv/NovaHttpGuard.java')
+    const handles = guard.slice(guard.indexOf('static boolean handles('), guard.indexOf('static boolean trusted('))
+    expect(handles).not.toContain('player_api')
+    expect(guard).toMatch(/if \(!trusted && resolvesLocal\(home\)\) return null;/)
+    const swift = read('ios/App/App/NovaDownloads.swift')
+    const can = swift.slice(swift.indexOf('override class func canInit('), swift.indexOf('override class func canonicalRequest('))
+    expect(can).not.toContain('player_api')
+    expect(can).toContain('forHTTPHeaderField: "Range") == nil') // l'essai des téléchargements a son propre contrôle
+    expect(swift).toMatch(/if !trusted, await NovaApiGuard\.resolvesLocal\(host\)/)
+  })
+  it('iPad : une page d\'erreur sans fin est coupée, sans perdre ce qui est déjà reçu', () => {
+    const swift = read('ios/App/App/NovaDownloads.swift')
+    expect(swift).toMatch(/if novaRefused\(downloadTask\.response\) \{\s*if totalBytesWritten > novaErrorPageMaxBytes[^\n]*stop\("refused"\)/)
   })
   it('l\'interface n\'appelle le serveur IPTV que par cette adresse', () => {
     expect(read('src/lib/api.ts')).toContain("new URL('/player_api.php', a.server)")

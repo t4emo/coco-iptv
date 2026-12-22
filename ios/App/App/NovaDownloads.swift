@@ -16,6 +16,8 @@ let novaDownloadFormats: Set<String> = ["mp4", "mkv", "avi", "m4v", "mov", "ts",
 let novaDownloadMaxBytes: Int64 = 20 * 1024 * 1024 * 1024
 let novaDownloadMarginBytes: Int64 = 500 * 1024 * 1024
 let novaSignatureBytes = 380
+/// page d'erreur du serveur : lue jusque-là au plus
+let novaErrorPageMaxBytes: Int64 = 1024 * 1024
 
 // MARK: - Règles (les mêmes que src/lib/downloads.ts)
 
@@ -552,7 +554,10 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
             checkedHosts.insert(host)
         }
         // page d'erreur du serveur : ce ne sont pas des octets du film
-        if novaRefused(downloadTask.response) { return }
+        if novaRefused(downloadTask.response) {
+            if totalBytesWritten > novaErrorPageMaxBytes || totalBytesExpectedToWrite > novaErrorPageMaxBytes { stop("refused") }
+            return
+        }
         if totalBytesWritten > novaDownloadMaxBytes || totalBytesExpectedToWrite > novaDownloadMaxBytes { stop("size"); return }
         x.done = totalBytesWritten
         if totalBytesExpectedToWrite > 0 { x.size = totalBytesExpectedToWrite }
@@ -634,43 +639,74 @@ final class NovaRedirectGuard: NSObject, URLSessionTaskDelegate {
     }
 }
 
-/// Demandes au serveur IPTV (catalogue, fiches, programme TV). Capacitor les envoie avec `URLSession.shared`, qui suivrait
-/// les redirections même vers la box Internet ou un autre appareil de la maison : ici, chacune est vérifiée avant d'être
-/// suivie, comme sur PC (netguard.cjs). Le serveur IPTV du profil reste joignable, même installé à la maison.
+/// Demandes de l'interface qui passent par le relais de Capacitor : serveur IPTV (catalogue, fiches, programme TV),
+/// affiches et TMDB. Capacitor les envoie avec `URLSession.shared`, qui suivrait les redirections même vers la box
+/// Internet ou un autre appareil de la maison : ici, chacune est vérifiée avant d'être suivie, comme sur PC
+/// (netguard.cjs). Le serveur IPTV du profil reste joignable, même installé à la maison.
 final class NovaApiGuard: URLProtocol {
-    private static let seen = "NovaApiGuard.seen"
-    private var session: URLSession?
+    /// une seule session pour toutes les demandes : les connexions sont réutilisées (affiches). Elle ne repasse pas ici.
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.protocolClasses = config.protocolClasses?.filter { $0 != NovaApiGuard.self }
+        return URLSession(configuration: config)
+    }()
+    /// serveurs IPTV des profils utilisés depuis l'ouverture : leurs affiches peuvent être à la maison, comme eux
+    private static var servers: Set<String> = []
+    private static let lock = NSLock()
+    private var job: Task<Void, Never>?
 
+    /// Les demandes avec « Range » sont celles de l'essai des téléchargements, qui a son propre contrôle.
     override class func canInit(with request: URLRequest) -> Bool {
-        guard let u = request.url, let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return false }
-        return u.path == "/player_api.php" && URLProtocol.property(forKey: seen, in: request) == nil
+        guard let scheme = request.url?.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return false }
+        return (request.httpMethod ?? "GET") == "GET" && request.value(forHTTPHeaderField: "Range") == nil
     }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
+    /// La première adresse est-elle déjà permise ? Oui pour le serveur IPTV (adresse du profil, que seule l'interface
+    /// construit), et pour une adresse IP ou un nom local écrits tels quels : l'interface les a déjà vérifiés (img() dans
+    /// api.ts). Un nom ordinaire, lui, peut cacher une adresse de la maison : à vérifier.
+    private static func isTrusted(_ url: URL, _ host: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if url.path == "/player_api.php" { servers.insert(host); return true }
+        return servers.contains(host) || host.contains(":") || host.allSatisfy { $0 == "." || ("0"..."9").contains($0) }
+            || host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local")
+    }
+
+    /// Recherche du nom (bloquante) hors des fils de Swift.
+    private static func resolvesLocal(_ host: String) async -> Bool {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async { done.resume(returning: novaResolvesLocal(host)) }
+        }
+    }
+
     override func startLoading() {
-        guard let copy = (request as NSURLRequest).mutableCopy() as? NSMutableURLRequest else {
+        let request = self.request
+        guard let url = request.url, let host = url.host?.lowercased() else {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL))
             return
         }
-        URLProtocol.setProperty(true, forKey: NovaApiGuard.seen, in: copy)
-        let home = request.url?.host?.lowercased() ?? ""
-        let s = URLSession(configuration: .ephemeral, delegate: NovaRedirectGuard(home: home), delegateQueue: nil)
-        session = s
-        s.dataTask(with: copy as URLRequest) { [weak self] data, response, error in
-            guard let self = self else { return }
-            if let error = error { self.client?.urlProtocol(self, didFailWithError: error); return }
-            // redirection refusée : iOS rend la réponse 3xx elle-même, que l'interface traite comme une erreur du serveur
-            if let response = response { self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed) }
-            if let data = data { self.client?.urlProtocol(self, didLoad: data) }
-            self.client?.urlProtocolDidFinishLoading(self)
-        }.resume()
-        s.finishTasksAndInvalidate()
+        let trusted = NovaApiGuard.isTrusted(url, host)
+        job = Task { [weak self] in
+            do {
+                if !trusted, await NovaApiGuard.resolvesLocal(host) { throw URLError(.cannotConnectToHost) }
+                let (data, response) = try await NovaApiGuard.session.data(for: request, delegate: NovaRedirectGuard(home: host))
+                guard let self = self, !Task.isCancelled else { return }
+                // redirection refusée : iOS rend la réponse 3xx elle-même, que l'interface traite comme une erreur
+                self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                self.client?.urlProtocol(self, didLoad: data)
+                self.client?.urlProtocolDidFinishLoading(self)
+            } catch {
+                guard let self = self, !Task.isCancelled else { return }
+                self.client?.urlProtocol(self, didFailWithError: error)
+            }
+        }
     }
 
     override func stopLoading() {
-        session?.invalidateAndCancel()
-        session = nil
+        job?.cancel()
+        job = nil
     }
 }
 

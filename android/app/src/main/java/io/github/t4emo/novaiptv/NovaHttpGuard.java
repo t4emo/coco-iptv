@@ -17,26 +17,48 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Demandes au serveur IPTV (catalogue, fiches, programme TV). Capacitor suivrait les redirections tout seul, même vers
+ * Demandes de l'interface qui passent par le relais de Capacitor : serveur IPTV (catalogue, fiches, programme TV),
+ * affiches et TMDB. Capacitor suivrait les redirections tout seul, même vers
  * la box Internet ou un autre appareil de la maison : ici, chacune est vérifiée avant d'être suivie, comme sur PC
  * (netguard.cjs). Le serveur IPTV du profil reste joignable, même installé à la maison. La réponse est transmise au
  * fur et à mesure, sans tout garder en mémoire (gros catalogues sur une box).
  */
 final class NovaHttpGuard {
     private static final int MAX_HOPS = 5;
+    /** serveurs IPTV des profils utilisés depuis l'ouverture : leurs affiches peuvent être à la maison, comme eux */
+    private static final Set<String> SERVERS = ConcurrentHashMap.newKeySet();
 
     private NovaHttpGuard() { }
 
-    /** Une demande de l'interface (jamais une page) au serveur IPTV, passée par le relais de Capacitor ? */
+    /** Une demande de l'interface (jamais une page), passée par le relais de Capacitor ? */
     static boolean handles(WebResourceRequest request) {
         Uri u = request.getUrl();
         if (u == null || u.getPath() == null || !u.getPath().startsWith(Bridge.CAPACITOR_HTTP_INTERCEPTOR_START)) return false;
         if (request.isForMainFrame() || !"GET".equalsIgnoreCase(request.getMethod()) || request.getRequestHeaders() == null) return false;
         for (String h : request.getRequestHeaders().keySet()) if ("Upgrade-Insecure-Requests".equalsIgnoreCase(h)) return false;
         String target = u.getQueryParameter(Bridge.CAPACITOR_HTTP_INTERCEPTOR_URL_PARAM);
-        return target != null && "/player_api.php".equals(Uri.parse(target).getPath());
+        return target != null && target.toLowerCase(Locale.ROOT).matches("^https?://.*");
+    }
+
+    /**
+     * La première adresse est-elle déjà permise ? Oui pour le serveur IPTV (adresse du profil, que seule l'interface
+     * construit), et pour une adresse IP ou un nom local écrits tels quels : l'interface les a déjà vérifiés
+     * (img() dans api.ts). Un nom ordinaire, lui, peut cacher une adresse de la maison : à vérifier.
+     */
+    static boolean trusted(URL u) {
+        String host = u.getHost().toLowerCase(Locale.ROOT);
+        if ("/player_api.php".equals(u.getPath())) { SERVERS.add(host); return true; }
+        return SERVERS.contains(host) || host.matches("^[0-9.]+$") || host.contains(":") || NovaDownloads.localName(host);
+    }
+
+    private static boolean resolvesLocal(String host) throws IOException {
+        if (NovaDownloads.localName(host)) return true;
+        for (InetAddress a : InetAddress.getAllByName(host)) if (NovaDownloads.isLocal(a)) return true;
+        return false;
     }
 
     static WebResourceResponse respond(WebResourceRequest request) {
@@ -49,7 +71,8 @@ final class NovaHttpGuard {
                 else headers.put(h.getKey(), h.getValue());
             }
             if (agent != null) headers.put("User-Agent", agent);
-            HttpURLConnection c = open(request.getUrl().getQueryParameter(Bridge.CAPACITOR_HTTP_INTERCEPTOR_URL_PARAM), headers);
+            String target = request.getUrl().getQueryParameter(Bridge.CAPACITOR_HTTP_INTERCEPTOR_URL_PARAM);
+            HttpURLConnection c = open(target, headers, trusted(new URL(target)));
             if (c == null) return refused();
             int status = c.getResponseCode();
             InputStream body = c.getErrorStream();
@@ -60,7 +83,9 @@ final class NovaHttpGuard {
             }
             // seulement une donnée pour l'interface, jamais une page
             out.put("Content-Security-Policy", "sandbox; frame-ancestors 'none'");
-            return new WebResourceResponse("application/json", "UTF-8", status, reason(c), out, body);
+            String type = c.getContentType();
+            String mime = type == null || type.trim().isEmpty() ? "application/octet-stream" : type.split(";")[0].trim();
+            return new WebResourceResponse(mime, mime.startsWith("image/") ? null : "UTF-8", status, reason(c), out, body);
         } catch (Exception e) {
             return null; // serveur injoignable : l'interface le voit comme une panne du réseau, comme avant
         }
@@ -76,16 +101,14 @@ final class NovaHttpGuard {
     }
 
     /** Ouvre l'adresse en suivant les redirections une à une ; null si l'une mène au réseau local, ou s'il y en a trop. */
-    static HttpURLConnection open(String start, Map<String, String> headers) throws IOException {
+    static HttpURLConnection open(String start, Map<String, String> headers, boolean trusted) throws IOException {
         URL u = new URL(start);
         String home = u.getHost();
+        if (!trusted && resolvesLocal(home)) return null;
         for (int hop = 0; hop < MAX_HOPS; hop++) {
             String scheme = u.getProtocol().toLowerCase(Locale.ROOT);
             if (!scheme.equals("http") && !scheme.equals("https")) return null;
-            if (!u.getHost().equalsIgnoreCase(home)) {
-                if (NovaDownloads.localName(u.getHost())) return null;
-                for (InetAddress a : InetAddress.getAllByName(u.getHost())) if (NovaDownloads.isLocal(a)) return null;
-            }
+            if (!u.getHost().equalsIgnoreCase(home) && resolvesLocal(u.getHost())) return null;
             HttpURLConnection c = (HttpURLConnection) u.openConnection();
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(20000);

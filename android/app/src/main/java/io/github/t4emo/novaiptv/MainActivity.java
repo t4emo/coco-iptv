@@ -40,7 +40,7 @@ public class MainActivity extends BridgeActivity {
         }
         // moteur web arrêté par le système (mémoire de la box saturée…) : l'application redémarre toute seule
         // au lieu de se fermer d'un coup (le catalogue est gardé, le redémarrage est rapide)
-        // demandes au serveur IPTV : redirections contrôlées, jamais vers le réseau local (voir NovaHttpGuard)
+        // demandes au serveur IPTV et affiches : redirections contrôlées, jamais vers le réseau local (voir NovaHttpGuard)
         bridge.setWebViewClient(new BridgeWebViewClient(bridge) {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
