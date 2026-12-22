@@ -34,7 +34,7 @@ body:
     id: model
     attributes:
       label: Modèle et système / Model and system
-      placeholder: "Formuler Z10 Neo, Android 10 / Windows 11 / iPad Air, iPadOS 18"
+      placeholder: "Box Android TV, Android 11 / Windows 11 / iPad Air, iPadOS 18"
   - type: textarea
     id: what
     attributes:

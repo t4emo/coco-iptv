@@ -364,7 +364,7 @@ public class PlayerActivity extends AppCompatActivity {
         // la taille de VLC (1/16), lisible depuis le canapé
         if (!isTv) args.add("--freetype-rel-fontsize=21");
         // son par OpenSL ES : toujours ramené en stéréo. Avec AudioTrack, un film en 5.1 (6 canaux) part tel quel et
-        // certains appareils au haut-parleur stéréo restent muets (projecteur XGIMI Elfin Flip : chaînes OK, films sans son)
+        // certains appareils au haut-parleur stéréo restent muets (chaînes OK, films sans son)
         args.add("--aout=opensles");
         libVLC = new LibVLC(this, args);
         player = newPlayer();

@@ -57,7 +57,7 @@ async function login(page: Page) {
 }
 
 test('connexion sur la box : la sélection part du haut, rien n\'est caché', async ({ page }) => {
-  await page.setViewportSize({ width: 960, height: 540 }) // télé 1080p, densité 2 (box Xiaomi, Formuler)
+  await page.setViewportSize({ width: 960, height: 540 }) // télé 1080p, densité 2 (box Android TV)
   await page.goto('/?tv')
   await expect.poll(async () => (await focused(page)).tag).toBe('INPUT')
   await expect(page.locator('.login-brand')).toBeInViewport()

@@ -53,7 +53,7 @@ describe('Minuterie de veille', () => {
 })
 
 describe('Son des films (Android)', () => {
-  it('sortie OpenSL ES : le son 5.1 est ramené en stéréo (projecteur XGIMI muet avec AudioTrack)', () => {
+  it('sortie OpenSL ES : le son 5.1 est ramené en stéréo (certains projecteurs sont muets avec AudioTrack)', () => {
     expect(android).toMatch(/args\.add\("--aout=opensles"\)/)
   })
 
