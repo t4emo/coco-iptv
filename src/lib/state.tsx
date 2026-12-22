@@ -9,7 +9,7 @@ import { searchKey } from './spatialNav'
 import { useHomeSync, type SyncStatus } from './useHomeSync'
 import { remoteLaunchOpen } from './remoteState'
 import { deviceLanguage, normalizeLang, NO_SUBS } from './langs'
-import { catLabel, episodeTitle, isAdult, listSignature, playerEpisodes, pruneProgress, resumeGroup, withoutAdult } from './utils'
+import { catLabel, episodeTitle, isAdult, listSignature, playerEpisodes, previousChannel, progressWithoutAdult, pruneProgress, resumeGroup, withoutAdult } from './utils'
 // « tx » : le nom « t » sert déjà à la cible de lecture plus bas
 import { t as tx, uiLanguage, type TKey } from './i18n'
 import type { Account, Catalog, Category, Episode, LiveStream, Progress, Route, SeriesItem, Settings, UserInfo } from '../types'
@@ -341,6 +341,7 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
   const hideAdult = settings.hideAdult || adultLocked
   // titres adultes retirés à la source : Ma liste, chaînes récentes et favoris ne peuvent plus les montrer
   const shownCatalog = useMemo(() => (hideAdult ? withoutAdult(catalog) : catalog), [catalog, hideAdult])
+  const shownProgress = useMemo(() => progressWithoutAdult(user.progress, catalog, shownCatalog), [user.progress, catalog, shownCatalog])
   const visible = useCallback((cats: Category[]) => (hideAdult ? cats.filter((c) => !isAdult(c)) : cats), [hideAdult])
   // ensemble des catégories masquées, calculé une fois par liste : vérifier un titre coûte O(1)
   const hidden = useMemo(() => new WeakMap<Category[], Set<string>>(), [hideAdult]) // eslint-disable-line
@@ -420,8 +421,7 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
       const f = formats.current
       const ext = !f?.length || f.includes('ts') ? 'ts' : f.includes('m3u8') ? 'm3u8' : f[0]
       // la dernière autre chaîne regardée : bouton « Chaîne précédente » dans le lecteur (comme la touche des télécommandes)
-      const prevId = recentLiveRef.current.find((x) => x !== t.stream.stream_id)
-      prev = prevId == null ? undefined : catalog.live.find((c) => c.stream_id === prevId)
+      prev = previousChannel(recentLiveRef.current, t.stream.stream_id, shownCatalog.live)
       req = { accountId: account.id, kind: 'live', streamId: t.stream.stream_id, ext, title: t.stream.name, key: `live:${t.stream.stream_id}`, sid, ui: { subtitle: category || tx('nav.live'), hasNext: !!prev, lang: uiLanguage() }, formats: f }
       setUser((u) => ({ ...u, recentLive: [t.stream.stream_id, ...u.recentLive.filter((x) => x !== t.stream.stream_id)].slice(0, 20) }))
     } else if (t.kind === 'movie') {
@@ -469,7 +469,7 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
         toast(errMsg(e), 'error')
         void checkRef.current() // serveur coupé ? le bandeau le dira
       })
-  }, [account.id, catalog.liveCats, catalog.live, toast, metasKey, releaseDownloads])
+  }, [account.id, catalog.liveCats, shownCatalog.live, toast, metasKey, releaseDownloads])
 
   useEffect(() => {
     const entry = (e: PlayerEvent): Progress | null => {
@@ -556,9 +556,9 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
   const value = useMemo<AppState>(() => ({
     account, userInfo, catalog: shownCatalog, refreshing, refresh, logout: onLogout,
     push, back, root, settings, setSettings, isFav, toggleFav, favorites: user.favorites,
-    progress: user.progress, recentLive: user.recentLive, hiddenResume: user.hiddenResume, clearHistory, removeResume, removeRecentLive, visible, allowed, play, nowPlaying, toast,
+    progress: shownProgress, recentLive: user.recentLive, hiddenResume: user.hiddenResume, clearHistory, removeResume, removeRecentLive, visible, allowed, play, nowPlaying, toast,
     server, checkServer, homeSync,
-  }), [account, userInfo, shownCatalog, refreshing, refresh, onLogout, push, back, root, settings, setSettings, isFav, toggleFav, user, clearHistory, removeResume, removeRecentLive, visible, allowed, play, nowPlaying, toast, server, checkServer, homeSync])
+  }), [account, userInfo, shownCatalog, shownProgress, refreshing, refresh, onLogout, push, back, root, settings, setSettings, isFav, toggleFav, user, clearHistory, removeResume, removeRecentLive, visible, allowed, play, nowPlaying, toast, server, checkServer, homeSync])
 
   return (
     <Ctx.Provider value={value}>

@@ -1720,8 +1720,9 @@ public class PlayerActivity extends AppCompatActivity {
                 break;
             case MediaPlayer.Event.EndReached:
                 // vraie fin seulement après une vraie lecture : un flux refusé d'emblée n'est pas « vu »
-                // et n'enchaîne pas l'épisode suivant (il est signalé comme indisponible)
-                if (!options.live && hasPlayed && (lastDuration <= 0 || lastPosition >= lastDuration * 0.9)) close(true, null, false);
+                // et n'enchaîne pas l'épisode suivant (il est signalé comme indisponible). Seulement dans les 30 dernières
+                // secondes, comme sur PC et iPad : une coupure à 1 h 50 d'un film de 2 h donne aussi « fini »
+                if (!options.live && hasPlayed && (lastDuration <= 0 || lastPosition >= lastDuration - Math.max(30, lastDuration * 0.02))) close(true, null, false);
                 else connectionLost(false); // le direct ne finit pas tout seul : la connexion a lâché
                 break;
             case MediaPlayer.Event.EncounteredError:

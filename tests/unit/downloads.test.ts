@@ -54,6 +54,23 @@ describe('Téléchargements : seulement de la vidéo', () => {
       expect(pc.videoSignature(b)).toBe(false)
     }
   })
+  it('refuse un programme ou une page web qui porte un mot de vidéo au bon endroit', () => {
+    const tricks = ['ftyp', 'moov', 'mdat', 'free', 'wide'].flatMap((w) => [
+      bytes('MZ', [0x90, 0], w), bytes('<!--', w, '--><script>'), bytes('rem ', w, ' & calc'), bytes('#!/b', w), bytes([0x7f], 'ELF', w), bytes('PK', [3, 4], w),
+    ])
+    for (const b of [...tricks, bytes('FLV & calc'), bytes([0, 0, 0, 2], 'ftyp')]) {
+      expect(ui.videoSignature(b), String.fromCharCode(...b.slice(0, 12))).toBe(false)
+      expect(pc.videoSignature(b), String.fromCharCode(...b.slice(0, 12))).toBe(false)
+    }
+  })
+  it('garde les vraies vidéos MP4, MOV et FLV, quelle que soit la taille de leur premier bloc', () => {
+    const ok = [bytes([0, 0, 0, 0x18], 'ftypmp42'), bytes([0, 0, 1, 0], 'ftypisom'), bytes([0, 0, 0, 8], 'wide'), bytes([0, 0, 0, 8], 'free'),
+      bytes([0, 0x12, 0x34, 0x56], 'moov'), bytes([0, 0, 0, 1], 'mdat'), bytes([0, 0, 0, 0], 'mdat'), bytes([0x1f, 0, 0, 0], 'mdat'), bytes('FLV', [1, 5])]
+    for (const b of ok) {
+      expect(ui.videoSignature(b), String(b.slice(0, 8))).toBe(true)
+      expect(pc.videoSignature(b), String(b.slice(0, 8))).toBe(true)
+    }
+  })
   it('refuse les pages d\'erreur annoncées par le serveur', () => {
     for (const t of ['text/html', 'text/html; charset=utf-8', 'application/json', 'application/xml', 'text/plain', 'image/png', 'application/xhtml+xml']) {
       expect(ui.videoContentType(t), t).toBe(false)
@@ -71,7 +88,8 @@ describe('Téléchargements : demandes vérifiées (PC = Android = iPad)', () =>
     const ok = ui.checkDownload(req())
     expect(ok).toMatchObject({ kind: 'movie', streamId: '42', ext: 'mkv' })
     expect(pc.checkDownload(req())).toEqual(ok)
-    expect(ui.downloadFileName(ok!)).toBe('movie-42.mkv')
+    expect(ui.downloadFileName(ok!)).toBe('movie-42-acc-1.mkv')
+    expect(pc.downloadFileName(ok!)).toBe('movie-42-acc-1.mkv')
   })
   it('refuse les formats qui ne sont pas des vidéos, et les listes HLS', () => {
     for (const ext of ['exe', 'apk', 'sh', 'html', 'm3u8', 'zip', 'js', 'mkv.exe', '']) {
@@ -114,7 +132,7 @@ describe('Téléchargements : demandes vérifiées (PC = Android = iPad)', () =>
   it('les signatures vidéo sont les mêmes sur Android et iPad', () => {
     const java = read('android/app/src/main/java/io/github/t4emo/novaiptv/NovaDownloads.java')
     const swift = read('ios/App/App/NovaDownloads.swift')
-    for (const sig of ['"ftyp"', '"RIFF"', '"AVI "', '"FLV"', '"moov"', '"mdat"']) {
+    for (const sig of ['"ftyp"', '"RIFF"', '"AVI "', '"moov"', '"mdat"']) {
       expect(java).toContain(sig)
       expect(swift).toContain(sig)
     }
@@ -172,7 +190,8 @@ describe('Android et iPad : lien et lecture du fichier téléchargé', () => {
     expect(java).toContain('setInstanceFollowRedirects(false)')
     expect(java).toMatch(/if \(!urlMatches\(url, x\)\) continue;/)
     // la signature est vérifiée avant toute écriture
-    expect(java.indexOf('if (!videoSignature(head, headLen)) throw new Stop("server");')).toBeLessThan(java.indexOf('for (byte[] p : pending) out.write(p);'))
+    expect(java.indexOf('if (!videoSignature(head, headLen)) throw new Stop("server");')).toBeLessThan(java.indexOf('for (byte[] p : pending) write(out, p, p.length);'))
+    expect(java).toContain('for (byte[] p : pending) write(out, p, p.length);')
   })
   it('iPad : nouveau fichier bien ajouté au projet Xcode, identifiants uniques, réveil en arrière-plan', () => {
     const pbx = read('ios/App/App.xcodeproj/project.pbxproj')
@@ -231,9 +250,9 @@ describe('PC : téléchargement d\'un film', () => {
     d.add([req()])
     const x = await settle(ID)
     expect(x.state).toBe('done')
-    expect(fs.readdirSync(dir)).toEqual(['movie-42.mkv'])
-    expect(fs.statSync(path.join(dir, 'movie-42.mkv')).size).toBe(200_000)
-    expect(d.localFile('acc-1', 'movie', '42')).toBe(path.join(dir, 'movie-42.mkv'))
+    expect(fs.readdirSync(dir)).toEqual(['movie-42-acc-1.mkv'])
+    expect(fs.statSync(path.join(dir, 'movie-42-acc-1.mkv')).size).toBe(200_000)
+    expect(d.localFile('acc-1', 'movie', '42')).toBe(path.join(dir, 'movie-42-acc-1.mkv'))
     expect(d.localFile('acc-1', 'movie', '43')).toBeNull()
   })
   it('un programme déguisé en vidéo n\'est jamais écrit sur le disque', async () => {
@@ -274,16 +293,16 @@ describe('PC : téléchargement d\'un film', () => {
       asked = h.Range || ''
       return h.Range ? video(body.subarray(40_000), 'video/mp4', 206) : video(body, 'video/mp4')
     })
-    fs.writeFileSync(path.join(dir, 'movie-42.mkv.part'), body.subarray(0, 40_000))
+    fs.writeFileSync(path.join(dir, 'movie-42-acc-1.mkv.part'), body.subarray(0, 40_000))
     d.add([req()])
     expect((await settle(ID)).state).toBe('done')
     expect(asked).toBe('bytes=40000-')
-    expect(Buffer.compare(fs.readFileSync(path.join(dir, 'movie-42.mkv')), Buffer.from(body))).toBe(0)
+    expect(Buffer.compare(fs.readFileSync(path.join(dir, 'movie-42-acc-1.mkv')), Buffer.from(body))).toBe(0)
   })
   it('un début déjà reçu qui n\'est pas une vidéo est jeté', async () => {
     const { d, dir, settle, urls } = engine(() => video(MKV))
     const bad = new Uint8Array(1000); bad.set(EXE)
-    fs.writeFileSync(path.join(dir, 'movie-42.mkv.part'), bad)
+    fs.writeFileSync(path.join(dir, 'movie-42-acc-1.mkv.part'), bad)
     d.add([req()])
     expect((await settle(ID)).error).toBe('server')
     expect(urls).toEqual([]) // rien n'est même demandé au serveur
@@ -307,9 +326,9 @@ describe('PC : téléchargement d\'un film', () => {
     d.pause(ID)
     expect(d.list()[0].state).toBe('paused') // sans attendre la connexion
     await new Promise((r) => setTimeout(r, 100))
-    const size = fs.statSync(path.join(dir, 'movie-42.mkv.part')).size
+    const size = fs.statSync(path.join(dir, 'movie-42-acc-1.mkv.part')).size
     await new Promise((r) => setTimeout(r, 100))
-    expect(fs.statSync(path.join(dir, 'movie-42.mkv.part')).size).toBe(size)
+    expect(fs.statSync(path.join(dir, 'movie-42-acc-1.mkv.part')).size).toBe(size)
     expect(d.list()[0].state).toBe('paused')
   })
   it('reprise demandée juste après la pause : elle n\'est pas perdue', async () => {
@@ -329,7 +348,7 @@ describe('PC : téléchargement d\'un film', () => {
     d.pause(ID)
     d.resume(ID)
     expect((await settle(ID, ['done', 'error'])).state).toBe('done')
-    expect(fs.statSync(path.join(dir, 'movie-42.mkv')).size).toBe(400_000)
+    expect(fs.statSync(path.join(dir, 'movie-42-acc-1.mkv')).size).toBe(400_000)
   })
   it('pause et reprise sont aussi immédiates sur Android et iPad', () => {
     const java = read('android/app/src/main/java/io/github/t4emo/novaiptv/NovaDownloads.java')
@@ -368,6 +387,161 @@ describe('PC : téléchargement d\'un film', () => {
     d.add([req()])
     expect((await settle(ID)).error).toBe('server')
     expect(fs.readdirSync(dir)).toEqual([])
+  })
+})
+
+// envoie « total » octets par petits morceaux ; sans total : sans fin
+const trickle = (first: Uint8Array, total = Infinity, headers: Record<string, string> = {}, status = 200) => {
+  let sent = 0
+  return new Response(new ReadableStream({
+    async pull(c) {
+      await new Promise((r) => setTimeout(r, 5))
+      if (sent >= total) return c.close()
+      const b = new Uint8Array(Math.min(16_384, total - sent)); if (sent === 0) b.set(first.subarray(0, b.length))
+      sent += b.length
+      c.enqueue(b)
+    },
+  }), { status, headers: { 'content-type': 'video/x-matroska', ...headers } })
+}
+const pauseMs = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+describe('PC : un téléchargement qui se passe mal ne casse rien', () => {
+  it('disque qui refuse l\'écriture : une erreur claire, et le suivant part quand même', async () => {
+    const good = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-dl-ok-'))
+    let current = ''
+    const e = engine(() => trickle(MKV, 100_000), { dir: () => current })
+    // le fichier en cours ne peut pas être créé : un dossier porte déjà son nom
+    fs.mkdirSync(path.join(e.dir, 'movie-42-acc-1.mkv.part', 'x'), { recursive: true })
+    current = e.dir
+    e.d.add([req()])
+    current = good
+    e.d.add([req({ streamId: '43' })])
+    expect(await e.settle(ID)).toMatchObject({ state: 'error', error: 'disk' })
+    expect((await e.settle('acc-1:movie:43')).state).toBe('done')
+  })
+  it.skipIf(!fs.existsSync('/dev/full'))('disque plein pendant le téléchargement : « pas assez de place », et la file continue', async () => {
+    const e = engine(() => trickle(MKV, 400_000))
+    fs.symlinkSync('/dev/full', path.join(e.dir, 'movie-42-acc-1.mkv.part'))
+    e.d.add([req(), req({ streamId: '43' })])
+    expect(await e.settle(ID)).toMatchObject({ state: 'error', error: 'space' })
+    expect((await e.settle('acc-1:movie:43')).state).toBe('done')
+  })
+  it('deux profils qui téléchargent le même numéro gardent chacun leur film', async () => {
+    const a = new Uint8Array(20_000); a.set(MKV)
+    const b = new Uint8Array(30_000); b.set(MKV)
+    const bodies = [a, b]
+    const e = engine(() => video(bodies.shift()!))
+    e.d.add([req()])
+    await e.settle(ID)
+    e.d.add([req({ accountId: 'acc-2' })])
+    await e.settle('acc-2:movie:42')
+    expect(fs.statSync(e.d.localFile('acc-1', 'movie', '42')!).size).toBe(20_000)
+    expect(fs.statSync(e.d.localFile('acc-2', 'movie', '42')!).size).toBe(30_000)
+    await e.d.remove('acc-2:movie:42')
+    expect(fs.statSync(e.d.localFile('acc-1', 'movie', '42')!).size).toBe(20_000)
+  })
+  it('les films téléchargés avec une ancienne version sont retrouvés sous leur ancien nom', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-dl-old-'))
+    fs.writeFileSync(path.join(dir, 'movie-42.mkv'), MKV)
+    const saved = [{ ...req(), id: ID, state: 'done', done: 400, size: 400, addedAt: 1, dir }]
+    expect(engine(() => null, { saved }).d.localFile('acc-1', 'movie', '42')).toBe(path.join(dir, 'movie-42.mkv'))
+    // un nom enregistré inattendu n'est jamais suivi
+    const bad = engine(() => null, { saved: [{ ...saved[0], file: '../../secret' }] })
+    expect(bad.d.localFile('acc-1', 'movie', '42')).toBe(path.join(dir, 'movie-42.mkv'))
+  })
+  it('refus passager du serveur à la reprise : ce qui est déjà reçu est gardé', async () => {
+    const part = new Uint8Array(40_000); part.set(MKV)
+    const refusals: [string, () => Response | null][] = [
+      ['refused', () => new Response('non', { status: 403 })],
+      ['server', () => video(HTML, 'text/html')],
+      ['server', () => null],
+    ]
+    for (const [error, answer] of refusals) {
+      const e = engine(answer)
+      fs.writeFileSync(path.join(e.dir, 'movie-42-acc-1.mkv.part'), part)
+      e.d.add([req()])
+      expect(await e.settle(ID)).toMatchObject({ state: 'error', error })
+      expect(fs.statSync(path.join(e.dir, 'movie-42-acc-1.mkv.part')).size).toBe(40_000)
+    }
+  })
+  it('après un refus, « Reprendre » continue au même endroit', async () => {
+    const body = new Uint8Array(100_000); body.set(MKV); body.fill(7, 1000)
+    let n = 0
+    const e = engine((h) => (n++ ? video(body.subarray(40_000), 'video/x-matroska', 206, { 'content-range': 'bytes 40000-99999/100000' }) : new Response('non', { status: h.Range ? 403 : 500 })))
+    fs.writeFileSync(path.join(e.dir, 'movie-42-acc-1.mkv.part'), body.subarray(0, 40_000))
+    e.d.add([req()])
+    await e.settle(ID)
+    e.d.resume(ID)
+    expect((await e.settle(ID, ['done'])).state).toBe('done')
+    expect(Buffer.compare(fs.readFileSync(path.join(e.dir, 'movie-42-acc-1.mkv')), Buffer.from(body))).toBe(0)
+  })
+  it('serveur qui recommence au début au lieu de reprendre : le film n\'est pas abîmé', async () => {
+    const body = new Uint8Array(100_000); body.set(MKV); body.fill(7, 1000)
+    const e = engine(() => video(body, 'video/x-matroska', 206, { 'content-range': 'bytes 0-99999/100000' }))
+    fs.writeFileSync(path.join(e.dir, 'movie-42-acc-1.mkv.part'), body.subarray(0, 40_000))
+    e.d.add([req()])
+    expect((await e.settle(ID)).state).toBe('done')
+    expect(Buffer.compare(fs.readFileSync(path.join(e.dir, 'movie-42-acc-1.mkv')), Buffer.from(body))).toBe(0)
+  })
+  it('film remplacé sur le serveur depuis la pause : les deux morceaux ne sont pas collés', async () => {
+    const body = new Uint8Array(100_000); body.set(MKV)
+    const e = engine(() => video(body.subarray(40_000), 'video/x-matroska', 206, { 'content-range': 'bytes 40000-99999/100000' }),
+      { saved: [{ ...req(), id: ID, state: 'paused', done: 40_000, size: 250_000, addedAt: 1, file: 'movie-42-acc-1.mkv' }] })
+    fs.writeFileSync(path.join(e.dir, 'movie-42-acc-1.mkv.part'), body.subarray(0, 40_000))
+    e.d.resume(ID)
+    expect((await e.settle(ID)).state).not.toBe('done')
+    expect(fs.readdirSync(e.dir)).toEqual([])
+  })
+  it('pause, puis film lancé aussitôt : le téléchargement reste en pause après le film', async () => {
+    const e = engine(() => trickle(MKV))
+    e.d.add([req()])
+    await e.settle(ID, ['running'])
+    await pauseMs(60)
+    e.d.pause(ID)
+    e.d.hold(true)
+    await pauseMs(100)
+    expect(e.d.list()[0].state).toBe('paused')
+    e.d.hold(false)
+    await pauseMs(50)
+    expect(e.d.list()[0].state).toBe('paused')
+  })
+  it('un film lancé pendant un téléchargement en cours le met bien en attente', async () => {
+    const e = engine(() => trickle(MKV))
+    e.d.add([req()])
+    await e.settle(ID, ['running'])
+    await pauseMs(60)
+    e.d.hold(true)
+    await pauseMs(100)
+    expect(e.d.list()[0].state).toBe('queued')
+  })
+})
+
+describe('Téléchargements : mêmes protections sur Android et iPad', () => {
+  const java = read('android/app/src/main/java/io/github/t4emo/novaiptv/NovaDownloads.java')
+  const swift = read('ios/App/App/NovaDownloads.swift')
+  it('le nom du fichier contient le profil, et un nom enregistré inattendu est ignoré', () => {
+    expect(java).toContain('return x.kind + "-" + x.streamId + "-" + x.accountId.substring(0, Math.min(8, x.accountId.length())) + "." + x.ext;')
+    expect(java).toContain('x.file = newName(x).equals(o.optString("file", "")) ? newName(x) : null;')
+    expect(swift).toContain('"\\(kind)-\\(streamId)-\\(accountId.prefix(8)).\\(ext)"')
+    expect(swift).toContain('x.file = raw.file == x.newName ? x.newName : nil')
+  })
+  it('une pause n\'est pas annulée par un film lancé aussitôt', () => {
+    expect(java).toMatch(/"hold"\.equals\(reason\)\) \{ if \(x\.state\.equals\("running"\)\) x\.state = "queued"; \}/)
+    expect(swift).toMatch(/reason == "hold" \{\s*if x\.state == "running" \{ x\.state = "queued" \}/)
+  })
+  it('un refus du serveur n\'efface pas ce qui est déjà reçu', () => {
+    expect(java).toContain('throw new Stop(status >= 500 || status == 429 ? "network" : "refused");')
+    expect(java).toContain('if (discard) { part.delete(); x.done = 0; }')
+    expect(swift).toContain('"refused"')
+  })
+  it('mêmes règles pour les signatures piégées', () => {
+    for (const src of [java, swift]) expect(src).toMatch(/0x46, 0x4c, 0x56, 0x01/)
+    expect(java).toContain('static boolean box(')
+    expect(swift).toContain('func box(')
+  })
+  it('Android : la reprise vérifie l\'endroit annoncé par le serveur, et le disque a son propre message', () => {
+    expect(java).toContain('c.getHeaderField("Content-Range")')
+    expect(java).toContain('"disk"')
   })
 })
 
@@ -415,14 +589,14 @@ describe('PC : choix du dossier des téléchargements', () => {
     current = other // l'utilisateur choisit un autre disque
     e.d.add([req({ streamId: '43' })])
     await e.settle('acc-1:movie:43')
-    expect(fs.readdirSync(e.dir)).toEqual(['movie-42.mkv'])
-    expect(fs.readdirSync(other)).toEqual(['movie-43.mkv'])
-    expect(e.d.localFile('acc-1', 'movie', '42')).toBe(path.join(e.dir, 'movie-42.mkv'))
-    expect(e.d.localFile('acc-1', 'movie', '43')).toBe(path.join(other, 'movie-43.mkv'))
+    expect(fs.readdirSync(e.dir)).toEqual(['movie-42-acc-1.mkv'])
+    expect(fs.readdirSync(other)).toEqual(['movie-43-acc-1.mkv'])
+    expect(e.d.localFile('acc-1', 'movie', '42')).toBe(path.join(e.dir, 'movie-42-acc-1.mkv'))
+    expect(e.d.localFile('acc-1', 'movie', '43')).toBe(path.join(other, 'movie-43-acc-1.mkv'))
     // après un redémarrage, chacun est retrouvé dans son dossier
     const again = engine(() => null, { dir: () => current, saved: e.saved() })
     expect(again.d.list().map((x) => x.state)).toEqual(['done', 'done'])
-    expect(again.d.localFile('acc-1', 'movie', '42')).toBe(path.join(e.dir, 'movie-42.mkv'))
+    expect(again.d.localFile('acc-1', 'movie', '42')).toBe(path.join(e.dir, 'movie-42-acc-1.mkv'))
   })
   it('un dossier enregistré abîmé ou relatif est remplacé par le dossier courant', () => {
     expect(pc.validDir('relatif/films')).toBeNull()

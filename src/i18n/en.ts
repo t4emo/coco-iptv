@@ -406,6 +406,8 @@ export const en: Record<keyof typeof fr, string> = {
   'dl.err.space': 'Not enough space',
   'dl.err.size': 'File too large',
   'dl.err.server': 'Not a video',
+  'dl.err.refused': 'Refused by the server',
+  'dl.err.disk': 'Disk unavailable',
   'dl.err.network': 'Connection lost',
   'dl.err.format': 'Format not supported',
 }

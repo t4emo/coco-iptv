@@ -48,7 +48,10 @@ function checkDownload(r) {
   }
 }
 
-const downloadFileName = (r) => `${r.kind}-${r.streamId}.${r.ext}`
+/** le profil fait partie du nom : deux fournisseurs peuvent donner le même numéro à deux films différents */
+const downloadFileName = (r) => `${r.kind}-${r.streamId}-${r.accountId.slice(0, 8)}.${r.ext}`
+/** nom utilisé jusqu'à la version 1.3.8 : ces films-là gardent le leur */
+const oldFileName = (r) => `${r.kind}-${r.streamId}.${r.ext}`
 
 function videoContentType(type) {
   const t = String(type || '').toLowerCase().split(';')[0].trim()
@@ -60,14 +63,19 @@ function videoSignature(b) {
   const at = (i, ...v) => v.every((x, k) => b[i + k] === x)
   const ascii = (i, s) => at(i, ...Array.from(s, (c) => c.charCodeAt(0)))
   if (b.length < 12) return false
-  return ascii(4, 'ftyp')
+  // MP4 et MOV : les 4 premiers octets donnent la taille du bloc ; un programme ou une page web y a ses propres
+  // caractères (« MZ », « <!-- »…), ce qui ferait une taille impossible
+  const size = b[0] * 0x1000000 + b[1] * 0x10000 + b[2] * 0x100 + b[3]
+  const box = (name, max) => ascii(4, name) && size >= 8 && size <= max
+  return box('ftyp', 0xffff)
     || at(0, 0x1a, 0x45, 0xdf, 0xa3)
     || (ascii(0, 'RIFF') && ascii(8, 'AVI '))
     || (b.length >= 377 && b[0] === 0x47 && b[188] === 0x47 && b[376] === 0x47)
     || at(0, 0x00, 0x00, 0x01, 0xba)
-    || ascii(0, 'FLV')
+    || at(0, 0x46, 0x4c, 0x56, 0x01)
     || at(0, 0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11)
-    || ascii(4, 'moov') || ascii(4, 'mdat') || ascii(4, 'free') || ascii(4, 'wide')
+    || box('moov', 0x1fffffff) || box('free', 0x1fffffff) || box('wide', 0xffff)
+    || box('mdat', 0x1fffffff) || (ascii(4, 'mdat') && size <= 1) // 0 : jusqu'à la fin ; 1 : taille écrite plus loin
 }
 
 function spaceCheck(size, done, free) {
@@ -87,7 +95,14 @@ function validDir(d) {
   return typeof d === 'string' && d.length > 0 && d.length <= 1000 && !d.includes('\0') && path.isAbsolute(d) ? path.normalize(d) : null
 }
 
-class Stop extends Error { constructor(code) { super(code); this.code = code } }
+/** `discard` : ce qui est déjà sur le disque est à jeter (pas une vidéo, trop gros) ; sinon c'est gardé pour reprendre */
+class Stop extends Error { constructor(code, discard = false) { super(code); this.code = code; this.discard = discard } }
+
+/** Erreur du disque (plein, débranché, protégé) : dite telle quelle, à ne pas confondre avec une connexion perdue. */
+const diskStop = (e) => (e instanceof Stop ? e : new Stop(e?.code === 'ENOSPC' || e?.code === 'EDQUOT' ? 'space' : 'disk'))
+
+/** Début du morceau envoyé (« bytes 400-999/1000 » : 400), ou null si le serveur ne le dit pas. */
+const rangeStart = (v) => { const m = /^bytes (\d+)-/i.exec(String(v || '').trim()); return m ? Number(m[1]) : null }
 
 /**
  * @param {object} o
@@ -105,12 +120,13 @@ function createDownloads(o) {
   })
   const dirNow = () => validDir(typeof o.dir === 'function' ? o.dir() : o.dir)
   // chaque téléchargement garde le dossier où il a été commencé : changer de dossier ne perd rien
-  const file = (x) => path.join(x.dir || dirNow(), downloadFileName(x))
+  const file = (x) => path.join(x.dir || dirNow(), x.file || oldFileName(x))
   // au démarrage : rien ne repart tout seul (comme sur Android et iPad), les fichiers disparus sont oubliés
   let items = (Array.isArray(o.load()) ? o.load() : []).flatMap((raw) => {
     const c = checkDownload(raw)
     if (!c) return []
-    const ok = { ...c, dir: validDir(raw.dir) || dirNow() }
+    // le nom enregistré n'est repris que si c'est bien celui que Coco aurait choisi
+    const ok = { ...c, dir: validDir(raw.dir) || dirNow(), ...(raw.file === downloadFileName(c) ? { file: raw.file } : {}) }
     const id = downloadId(ok.accountId, ok.kind, ok.streamId)
     const state = ['done', 'paused', 'error'].includes(raw.state) ? raw.state : 'paused'
     if (state === 'done' && !fs.existsSync(file(ok))) return []
@@ -162,15 +178,16 @@ function createDownloads(o) {
     let stall = null
     const touch = () => { clearTimeout(stall); stall = setTimeout(() => { active.reason ??= 'stall'; ctrl.abort() }, STALL_MS) }
     let ws = null
+    let wsError = null
     try {
-      await fsp.mkdir(path.dirname(part), { recursive: true })
+      await fsp.mkdir(path.dirname(part), { recursive: true }).catch((e) => { throw diskStop(e) })
       let done = 0
       try { done = (await fsp.stat(part)).size } catch { /* pas encore commencé */ }
       let checked = false
       // début du fichier, gardé pour reconnaître une vidéo ; reprise : le début déjà reçu est relu et vérifié aussi
-      let head = done > 0 ? await readHead(part) : Buffer.alloc(0)
+      let head = done > 0 ? await readHead(part).catch((e) => { throw diskStop(e) }) : Buffer.alloc(0)
       if (done >= SIGNATURE_BYTES) {
-        if (!videoSignature(head)) throw new Stop('server')
+        if (!videoSignature(head)) throw new Stop('server', true)
         checked = true
       }
       const account = o.account(x.accountId)
@@ -180,25 +197,44 @@ function createDownloads(o) {
       const res = await o.guardedFetch(url, { allowed: (h) => h === home, signal: ctrl.signal, headers: done > 0 ? { Range: `bytes=${done}-` } : undefined })
       if (!res) throw new Stop('server') // redirection vers le réseau local, ou trop de redirections
       if (res.status === 416) { await fsp.rm(part, { force: true }); throw new Stop('network') } // fichier changé : on recommence
-      if (res.status !== 200 && res.status !== 206) throw new Stop(res.status >= 500 || res.status === 429 ? 'network' : 'server')
+      // refus souvent passager (compte déjà utilisé sur la télé…) : ce qui est déjà reçu est gardé
+      if (res.status !== 200 && res.status !== 206) throw new Stop(res.status >= 500 || res.status === 429 ? 'network' : 'refused')
       if (!videoContentType(res.headers.get('content-type'))) throw new Stop('server')
-      if (res.status === 200 && done > 0) { done = 0; checked = false; head = Buffer.alloc(0) } // le serveur ne sait pas reprendre
+      const from = res.status === 206 ? rangeStart(res.headers.get('content-range')) : 0
+      // le serveur ne sait pas reprendre : il recommence au début, nous aussi
+      if (from === 0 && done > 0) { done = 0; checked = false; head = Buffer.alloc(0) }
       const len = Number(res.headers.get('content-length')) || 0
       const size = len > 0 ? done + len : 0
+      // autre endroit que demandé, ou film remplacé depuis (autre taille) : coller les deux morceaux donnerait un film abîmé
+      if (done > 0 && ((from != null && from !== done) || (x.size > 0 && size > 0 && size !== x.size))) {
+        await fsp.rm(part, { force: true })
+        throw new Stop('network')
+      }
       const err = spaceCheck(size, done, await freeSpace(path.dirname(part)))
       if (err) throw new Stop(err)
       set(id, { done, size })
       changed(false)
       // fichier ouvert seulement une fois la vidéo reconnue : sinon, rien n'est créé sur le disque
       const append = done > 0
-      const out = () => (ws ??= fs.createWriteStream(part, { flags: append ? 'a' : 'w' }))
+      const out = () => {
+        if (!ws) {
+          ws = fs.createWriteStream(part, { flags: append ? 'a' : 'w' })
+          // disque plein ou débranché : l'erreur peut arriver à tout moment, même en attendant le réseau
+          ws.on('error', (e) => { wsError ??= e; ctrl.abort() })
+        }
+        return ws
+      }
+      const write = async (c) => {
+        if (wsError) throw diskStop(wsError)
+        if (!out().write(c)) await once(ws, 'drain').catch((e) => { throw diskStop(e) })
+      }
       let pending = []
       for await (let chunk of res.body) {
         // arrêté (pause, lecture, suppression) : on n'attend pas que la connexion se ferme d'elle-même
         if (ctrl.signal.aborted) throw new Stop('network')
         touch()
         done += chunk.length
-        if (done > DOWNLOAD_MAX_BYTES || (size > 0 && done > size)) throw new Stop('size')
+        if (done > DOWNLOAD_MAX_BYTES || (size > 0 && done > size)) throw new Stop('size', true)
         // vérifié avant d'écrire : ce qui n'est pas une vidéo n'arrive jamais dans le dossier
         if (!checked) {
           head = Buffer.concat([head, chunk]).subarray(0, SIGNATURE_BYTES)
@@ -209,7 +245,7 @@ function createDownloads(o) {
           chunk = Buffer.concat(pending)
           pending = []
         }
-        if (!out().write(chunk)) await once(ws, 'drain')
+        await write(chunk)
         if (ctrl.signal.aborted) throw new Stop('network')
         set(id, { done })
         progress()
@@ -217,22 +253,25 @@ function createDownloads(o) {
       // fichier plus court que la signature : vérifié maintenant, écrit seulement si c'est une vidéo
       if (!checked) {
         if (!videoSignature(head)) throw new Stop('server')
-        for (const c of pending) if (!out().write(c)) await once(ws, 'drain')
+        for (const c of pending) await write(c)
       }
       const w = out()
-      await new Promise((r, j) => w.end((e) => (e ? j(e) : r())))
+      await new Promise((r, j) => w.end((e) => (e ? j(diskStop(wsError || e)) : r())))
       ws = null
       if (size > 0 && done < size) throw new Stop('network') // coupé avant la fin
-      await fsp.rename(part, file(x))
+      await fsp.rename(part, file(x)).catch((e) => { throw diskStop(e) })
       tries.delete(id)
       set(id, { state: 'done', done, size: done })
-    } catch (e) {
-      if (ws) { const w = ws; ws = null; await new Promise((r) => { w.once('close', r); w.destroy() }) }
+    } catch (err) {
+      const e = wsError ? diskStop(wsError) : err
+      // un fichier déjà fermé (erreur du disque) ne préviendra plus : on ne l'attend pas
+      if (ws) { const w = ws; ws = null; if (!w.closed) await new Promise((r) => { w.once('close', r); w.destroy() }) }
       const reason = active?.reason
       const code = e instanceof Stop ? e.code : reason === 'stall' || !reason ? 'network' : null
       // pause : déjà affichée ; reprise demandée entre-temps : on la garde
       if (reason === 'pause') { if (find(id)?.state === 'running') set(id, { state: 'paused' }) }
-      else if (reason === 'hold') set(id, { state: 'queued' })
+      // en pause juste avant la lecture : la pause est gardée
+      else if (reason === 'hold') { if (find(id)?.state === 'running') set(id, { state: 'queued' }) }
       else if (reason === 'remove') { /* déjà retiré */ }
       else if (code === 'network' && (tries.get(id) || 0) < RETRIES) {
         tries.set(id, (tries.get(id) || 0) + 1)
@@ -241,11 +280,12 @@ function createDownloads(o) {
       } else {
         tries.delete(id)
         // ce n'est pas une vidéo, ou elle est trop grosse : rien n'est gardé
-        if (code === 'server' || code === 'size') { await fsp.rm(part, { force: true }).catch(() => {}); set(id, { done: 0 }) }
+        if (e.discard) { await fsp.rm(part, { force: true }).catch(() => {}); set(id, { done: 0 }) }
         set(id, { state: 'error', error: code || 'network' })
       }
     } finally {
       clearTimeout(stall)
+      ctrl.abort() // connexion rendue tout de suite au fournisseur, même après un refus
       if (active?.id === id) active = null
       if (find(id)) changed()
       pump()
@@ -264,7 +304,7 @@ function createDownloads(o) {
         if (!ok) continue
         const id = downloadId(ok.accountId, ok.kind, ok.streamId)
         if (find(id)) continue
-        items.push({ ...ok, dir: dirNow(), id, state: 'queued', done: 0, size: 0, addedAt: now + i++ })
+        items.push({ ...ok, dir: dirNow(), file: downloadFileName(ok), id, state: 'queued', done: 0, size: 0, addedAt: now + i++ })
       }
       changed()
       pump()

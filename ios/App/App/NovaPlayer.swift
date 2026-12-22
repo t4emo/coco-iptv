@@ -16,6 +16,8 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(NovaPlayerPlugin())
         bridge?.registerPluginInstance(NovaKeychainPlugin())
         bridge?.registerPluginInstance(NovaDownloadsPlugin())
+        // demandes au serveur IPTV : redirections contrôlées, jamais vers le réseau local (NovaDownloads.swift)
+        URLProtocol.registerClass(NovaApiGuard.self)
     }
 }
 

@@ -309,7 +309,8 @@ function play(o, emit) {
             } else if (msg.reason === 'eof') {
               // fin trop tôt (connexion coupée en plein épisode, chaîne en direct) : on reprend au même endroit,
               // jusqu'à 3 fois, comme sur iPad et Android ; ensuite un message, sans passer à l'épisode suivant
-              const early = s.live || (s.dur > 0 && s.pos < s.dur * 0.9)
+              // (une vraie fin arrive dans les 30 dernières secondes : une coupure à 1 h 50 d'un film de 2 h n'en est pas une)
+              const early = s.live || (s.dur > 0 && s.pos < s.dur - Math.max(30, s.dur * 0.02))
               if (early && s.retries < 3) { s.retries++; load(s); continue }
               if (early) {
                 s.error = i18n.t('connectionLost', [], s.lang)

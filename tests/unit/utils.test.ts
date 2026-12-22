@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { catLabel, withoutAdult, duration, episodeQueue, episodeTitle, resumePoint, isAdult, norm, parseEpg, parseXtreamLink, rating, remaining, splitTitle } from '../../src/lib/utils'
+import { catLabel, previousChannel, progressWithoutAdult, withoutAdult, duration, episodeQueue, episodeTitle, resumePoint, isAdult, norm, parseEpg, parseXtreamLink, rating, remaining, splitTitle } from '../../src/lib/utils'
 
 describe('titres du catalogue', () => {
   it('retire les préfixes des fournisseurs et sépare l’année', () => {
@@ -177,6 +177,36 @@ describe('filtre adulte', () => {
   it('rien à retirer : le même catalogue (les écrans ne se redessinent pas)', () => {
     const c = { liveCats: [cat('1', 'Info')], live: [{ category_id: '1', name: 'a' }], vodCats: [], vod: [], seriesCats: [], series: [] } as never as Parameters<typeof withoutAdult>[0]
     expect(withoutAdult(c)).toBe(c)
+  })
+})
+
+describe('titres adultes masqués : rien ne reste dans l\'historique', () => {
+  const cat = (category_id: string, category_name: string) => ({ category_id, category_name })
+  const full = {
+    liveCats: [cat('1', 'Info'), cat('9', 'XXX')], live: [{ stream_id: 1, category_id: '1' }, { stream_id: 2, category_id: '9' }, { stream_id: 3, category_id: '1' }],
+    vodCats: [cat('2', 'Action'), cat('8', 'Adultes')], vod: [{ stream_id: 10, category_id: '2' }, { stream_id: 11, category_id: '8' }, { stream_id: 12, category_id: '2', is_adult: '1' }],
+    seriesCats: [cat('3', 'Drame'), cat('7', '+18')], series: [{ series_id: 20, category_id: '3' }, { series_id: 21, category_id: '7' }],
+  } as never as Parameters<typeof withoutAdult>[0]
+  const shown = withoutAdult(full)
+  const p = (key: string, extra: object) => ({ key, title: key, position: 100, duration: 1000, updated: 1, ...extra }) as Progress
+  const all = [
+    p('movie:10', { kind: 'movie', id: '10' }), p('movie:11', { kind: 'movie', id: '11' }), p('movie:12', { kind: 'movie', id: '12' }),
+    p('movie:99', { kind: 'movie', id: '99' }), // plus au catalogue : gardé
+    p('ep:a', { kind: 'episode', id: 'a', seriesId: 20 }), p('ep:b', { kind: 'episode', id: 'b', seriesId: 21 }),
+  ]
+  const progress = Object.fromEntries(all.map((x) => [x.key, x]))
+  it('« Continuer à regarder » ne montre ni film ni série adulte', () => {
+    expect(Object.keys(progressWithoutAdult(progress, full, shown))).toEqual(['movie:10', 'movie:99', 'ep:a'])
+  })
+  it('rien de masqué : la même liste (les écrans ne se redessinent pas)', () => {
+    expect(progressWithoutAdult(progress, full, full)).toBe(progress)
+    const clean = { 'movie:10': progress['movie:10'] }
+    expect(progressWithoutAdult(clean, full, shown)).toBe(clean)
+  })
+  it('« Chaîne précédente » saute les chaînes masquées', () => {
+    expect(previousChannel([3, 2, 1], 3, shown.live)?.stream_id).toBe(1)
+    expect(previousChannel([3, 2, 1], 3, full.live)?.stream_id).toBe(2)
+    expect(previousChannel([3, 2], 3, shown.live)).toBeUndefined()
   })
 })
 

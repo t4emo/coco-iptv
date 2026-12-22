@@ -84,7 +84,7 @@ export function rememberFocus(el: HTMLElement) {
 function startElement(): HTMLElement | undefined {
   const screen = document.querySelector<HTMLElement>('.screen:not([hidden])') || document.body
   const remembered = lastFocus.get(screen)
-  if (remembered?.isConnected && visible(remembered)) return remembered
+  if (remembered?.isConnected && remembered.matches(FOCUSABLE) && visible(remembered)) return remembered
   // question « télécommande » affichée : on y répond d'abord
   const ask = document.querySelector<HTMLElement>('.remote-launch.ask .btn.primary')
   if (ask && visible(ask)) return ask
@@ -102,10 +102,18 @@ const nothingFocused = () => {
   return !el || el === document.body || !visible(el)
 }
 
+/** Bouton choisi à la télécommande puis désactivé par son propre appui (« Télécharger la saison »…) : il a perdu la
+ *  sélection, mais la flèche suivante repart de là. */
+function disabledStart(): HTMLElement | null {
+  const el = lastFocus.get(document.querySelector<HTMLElement>('.screen:not([hidden])') || document.body)
+  return el?.isConnected && !el.matches(FOCUSABLE) && visible(el) ? el : null
+}
+
 export function move(dir: Dir): boolean {
-  const current = document.activeElement as HTMLElement | null
+  const lost = nothingFocused()
+  const current = lost ? disabledStart() : document.activeElement as HTMLElement | null
   let best: HTMLElement | undefined
-  if (!current || nothingFocused()) {
+  if (!current) {
     best = startElement()
   } else {
     // haut / bas restent du même côté (menu latéral ou contenu) : on entre dans le menu par la gauche
@@ -139,6 +147,8 @@ export function move(dir: Dir): boolean {
       }
     }
   }
+  // rien dans cette direction depuis un bouton désactivé : la sélection revient quand même à l'écran
+  if (!best && lost) best = startElement()
   // en entrant dans une liste (chaînes…), on arrive sur son élément en cours plutôt que sur le plus proche
   const group = best?.closest('[data-nav-group]')
   if (best && group && !group.contains(current)) {

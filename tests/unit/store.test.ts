@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { loadEngine } from './fakeElectron'
+import { describe, expect, it, vi } from 'vitest'
+import { loadEngine, nodeRequire } from './fakeElectron'
 
 interface Store {
   accounts: {
@@ -73,5 +73,75 @@ describe('PC : clé TMDB et données', () => {
     mod.kv.set('playerVolume', 40)
     mod.kv.flush()
     expect(JSON.parse(fs.readFileSync(path.join(fake.dir, 'userdata.json'), 'utf8')).playerVolume).toBe(40)
+  })
+})
+
+/** relance le moteur sur le même dossier, comme après un redémarrage de Coco */
+const reload = (dir: string) => {
+  const target = nodeRequire.resolve('../../electron/store.cjs')
+  delete nodeRequire.cache[target]
+  const electron = nodeRequire('electron') as { app: { getPath(): string } }
+  electron.app.getPath = () => dir
+  return nodeRequire(target) as Store
+}
+const account = (n: number) => ({ server: `http://s${n}.example`, username: 'moi', password: `mdp${n}` })
+
+describe('PC : fichiers abîmés (coupure de courant)', () => {
+  it('profils : un fichier illisible est retrouvé grâce à sa copie, et rien n\'est écrasé', () => {
+    for (const broken of ['\0'.repeat(300), '[{"id":"', '', 'null', '{}']) {
+      const { mod, fake } = load()
+      const a = mod.accounts.save(account(1))
+      mod.accounts.save(account(2))
+      fs.writeFileSync(path.join(fake.dir, 'accounts.json'), broken)
+      const again = reload(fake.dir)
+      expect(again.accounts.list(), JSON.stringify(broken.slice(0, 9))).toHaveLength(2)
+      expect(again.accounts.get(a.id).password).toBe('mdp1')
+      again.accounts.save(account(3))
+      expect(reload(fake.dir).accounts.list()).toHaveLength(3)
+    }
+  })
+  it('favoris et réglages : même protection', () => {
+    const { mod, fake } = load()
+    mod.kv.set('favoris', ['movie:1'])
+    mod.kv.flush()
+    fs.writeFileSync(path.join(fake.dir, 'userdata.json'), '{"favoris":["mo')
+    const again = reload(fake.dir)
+    again.kv.set('uiLang', 'fr')
+    again.kv.flush()
+    expect(reload(fake.dir).kv.get('favoris')).toEqual(['movie:1'])
+  })
+  it('sans copie valable, le fichier abîmé est mis de côté au lieu d\'être perdu', () => {
+    const { mod, fake } = load()
+    fs.writeFileSync(path.join(fake.dir, 'userdata.json'), '{"favoris":["movie:1"]')
+    mod.kv.set('uiLang', 'fr')
+    mod.kv.flush()
+    expect(fs.readFileSync(path.join(fake.dir, 'userdata.json.abime'), 'utf8')).toBe('{"favoris":["movie:1"]')
+  })
+  it('un profil supprimé ne reste ni dans la copie ni dans un fichier mis de côté', () => {
+    const { mod, fake } = load()
+    const a = mod.accounts.save(account(1))
+    mod.accounts.save(account(2))
+    fs.writeFileSync(path.join(fake.dir, 'accounts.json.abime'), JSON.stringify([{ id: a.id }]))
+    mod.accounts.remove(a.id)
+    for (const f of fs.readdirSync(fake.dir)) {
+      const p = path.join(fake.dir, f)
+      if (fs.statSync(p).isFile()) expect(fs.readFileSync(p, 'utf8'), f).not.toContain(a.id)
+    }
+  })
+  it('écriture impossible un instant (antivirus, disque plein) : pas de plantage, et nouvel essai plus tard', () => {
+    vi.useFakeTimers()
+    const { mod, fake } = load()
+    mod.kv.set('playerVolume', 40)
+    const real = nodeRequire('node:fs') as typeof fs
+    const spy = vi.spyOn(real, 'renameSync').mockImplementation(() => { throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }) })
+    try {
+      expect(() => vi.advanceTimersByTime(500)).not.toThrow()
+      expect(() => mod.kv.flush()).not.toThrow()
+      mod.kv.set('autre', 1)
+      expect(() => vi.advanceTimersByTime(500)).not.toThrow()
+      spy.mockRestore()
+      vi.advanceTimersByTime(10_000)
+      expect(JSON.parse(fs.readFileSync(path.join(fake.dir, 'userdata.json'), 'utf8'))).toEqual({ playerVolume: 40, autre: 1 })
+    } finally { spy.mockRestore(); vi.useRealTimers() }
   })
 })

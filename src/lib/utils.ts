@@ -1,4 +1,4 @@
-import type { Catalog, Category, EpgEntry, Episode, Progress } from '../types'
+import type { Catalog, Category, EpgEntry, Episode, LiveStream, Progress } from '../types'
 import { t, uiLocale } from './i18n'
 
 export const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -57,6 +57,34 @@ export function withoutAdult(c: Catalog): Catalog {
   }
   const live = clean(c.live, c.liveCats), vod = clean(c.vod, c.vodCats), series = clean(c.series, c.seriesCats)
   return live === c.live && vod === c.vod && series === c.series ? c : { ...c, live, vod, series }
+}
+
+/** Titres commencés, sans ceux que `withoutAdult` a retirés du catalogue (rien n'est effacé : ils reviennent si le
+ *  réglage change). Un titre qui n'est plus du tout au catalogue est gardé. */
+export function progressWithoutAdult(progress: Record<string, Progress>, full: Catalog, shown: Catalog): Record<string, Progress> {
+  if (full.vod === shown.vod && full.series === shown.series) return progress
+  // un seul passage sur chaque liste, et seulement pour les titres commencés (box peu puissante)
+  const removed = <T,>(kind: Progress['kind'], started: (p: Progress) => unknown, id: (x: T) => unknown, all: T[], kept: T[]) => {
+    const ids = new Set(Object.values(progress).filter((p) => p.kind === kind).map((p) => String(started(p))))
+    const out = new Set<string>()
+    if (!ids.size) return out
+    for (const x of all) if (ids.has(String(id(x)))) out.add(String(id(x)))
+    for (const x of kept) out.delete(String(id(x)))
+    return out
+  }
+  const movies = removed('movie', (p) => p.id, (x) => x.stream_id, full.vod, shown.vod)
+  const series = removed('episode', (p) => p.seriesId, (x) => x.series_id, full.series, shown.series)
+  if (!movies.size && !series.size) return progress
+  return Object.fromEntries(Object.entries(progress).filter(([, p]) => !(p.kind === 'movie' ? movies.has(String(p.id)) : series.has(String(p.seriesId)))))
+}
+
+/** La dernière autre chaîne regardée, parmi celles qui sont affichées (jamais une chaîne masquée). */
+export function previousChannel(recent: number[], current: number, live: LiveStream[]): LiveStream | undefined {
+  for (const id of recent) {
+    const c = id === current ? undefined : live.find((x) => x.stream_id === id)
+    if (c) return c
+  }
+  return undefined
 }
 
 // ---------- noms de catégories ----------

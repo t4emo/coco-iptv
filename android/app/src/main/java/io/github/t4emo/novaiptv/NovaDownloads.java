@@ -53,6 +53,8 @@ final class NovaDownloads {
         String id, accountId, kind, streamId, ext, title, subtitle, image, episodeTitle, state = "queued", error;
         Long seriesId; Integer season, episodeNum;
         long done, size, addedAt;
+        /** nom du fichier, avec le profil (null : ancien nom, jusqu'à la version 1.3.8) */
+        String file;
         /** lien du serveur : en mémoire seulement */
         transient String url;
 
@@ -68,6 +70,7 @@ final class NovaDownloads {
                 if (episodeNum != null) o.put("episodeNum", episodeNum);
                 if (episodeTitle != null) o.put("episodeTitle", episodeTitle);
                 o.put("state", state); o.put("done", done); o.put("size", size); o.put("addedAt", addedAt);
+                if (file != null) o.put("file", file);
                 if (error != null && "error".equals(state)) o.put("error", error);
             } catch (Exception ignored) { }
             return o;
@@ -144,7 +147,12 @@ final class NovaDownloads {
         return x;
     }
 
-    static String fileName(Item x) { return x.kind + "-" + x.streamId + "." + x.ext; }
+    /** Le profil fait partie du nom : deux fournisseurs peuvent donner le même numéro à deux films différents. */
+    static String newName(Item x) {
+        return x.kind + "-" + x.streamId + "-" + x.accountId.substring(0, Math.min(8, x.accountId.length())) + "." + x.ext;
+    }
+    /** Les films téléchargés jusqu'à la version 1.3.8 gardent leur ancien nom. */
+    static String fileName(Item x) { return x.file != null ? x.file : x.kind + "-" + x.streamId + "." + x.ext; }
 
     /** Le lien est-il bien celui de ce film ou de cet épisode, en http(s) ? */
     static boolean urlMatches(String url, Item x) {
@@ -176,17 +184,24 @@ final class NovaDownloads {
         return true;
     }
 
+    /** Bloc MP4 ou MOV : 4 octets de taille puis son nom. Un programme ou une page web y donne une taille impossible. */
+    static boolean box(byte[] b, int n, String name, long min, long max) {
+        long size = ((b[0] & 0xffL) << 24) | ((b[1] & 0xffL) << 16) | ((b[2] & 0xffL) << 8) | (b[3] & 0xffL);
+        return ascii(b, n, 4, name) && size >= min && size <= max;
+    }
+
     /** Le début du fichier est-il celui d'une vidéo ? (même liste que videoSignature) */
     static boolean videoSignature(byte[] b, int n) {
         if (n < 12) return false;
-        return ascii(b, n, 4, "ftyp")
+        return box(b, n, "ftyp", 8, 0xffffL)
                 || at(b, n, 0, 0x1a, 0x45, 0xdf, 0xa3)
                 || (ascii(b, n, 0, "RIFF") && ascii(b, n, 8, "AVI "))
                 || (n >= 377 && (b[0] & 0xff) == 0x47 && (b[188] & 0xff) == 0x47 && (b[376] & 0xff) == 0x47)
                 || at(b, n, 0, 0x00, 0x00, 0x01, 0xba)
-                || ascii(b, n, 0, "FLV")
+                || at(b, n, 0, 0x46, 0x4c, 0x56, 0x01)
                 || at(b, n, 0, 0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11)
-                || ascii(b, n, 4, "moov") || ascii(b, n, 4, "mdat") || ascii(b, n, 4, "free") || ascii(b, n, 4, "wide");
+                || box(b, n, "moov", 8, 0x1fffffffL) || box(b, n, "free", 8, 0x1fffffffL) || box(b, n, "wide", 8, 0xffffL)
+                || box(b, n, "mdat", 8, 0x1fffffffL) || box(b, n, "mdat", 0, 1); // 0 : jusqu'à la fin ; 1 : taille écrite plus loin
     }
 
     static String spaceCheck(long size, long done, long free) {
@@ -218,7 +233,7 @@ final class NovaDownloads {
         try { return isLocal(InetAddress.getByAddress(new byte[] { a, b, c, d })); } catch (Exception e) { return true; }
     }
 
-    private static boolean localName(String host) {
+    static boolean localName(String host) {
         String h = host.toLowerCase(Locale.ROOT).replaceAll("\\.$", "");
         return h.equals("localhost") || h.endsWith(".localhost") || h.endsWith(".local");
     }
@@ -236,6 +251,8 @@ final class NovaDownloads {
                 Item x = check(o);
                 if (x == null) continue;
                 String st = o.optString("state", "");
+                // le nom enregistré n'est repris que si c'est bien celui que Coco aurait choisi
+                x.file = newName(x).equals(o.optString("file", "")) ? newName(x) : null;
                 // au démarrage, rien ne repart tout seul : le lien n'est plus connu
                 x.state = st.equals("done") || st.equals("error") ? st : "paused";
                 x.error = x.state.equals("error") ? o.optString("error", "network") : null;
@@ -294,7 +311,7 @@ final class NovaDownloads {
             if (x == null || find(x.id) != null) continue;
             String url = r.optString("url", "");
             if (!urlMatches(url, x)) continue;
-            x.url = url; x.addedAt = now + i;
+            x.url = url; x.addedAt = now + i; x.file = newName(x);
             items.add(x);
         }
         changed(true);
@@ -391,11 +408,32 @@ final class NovaDownloads {
 
     // ---------- téléchargement (fil à part) ----------
 
-    private static final class Stop extends Exception { final String code; Stop(String c) { super(c); code = c; } }
+    /** discard : ce qui est déjà sur le disque est à jeter (pas une vidéo, trop gros) ; sinon c'est gardé pour reprendre */
+    private static final class Stop extends Exception {
+        final String code; final boolean discard;
+        Stop(String c) { this(c, false); }
+        Stop(String c, boolean d) { super(c); code = c; discard = d; }
+    }
+
+    /** Erreur du stockage (plein ou inaccessible), à ne pas confondre avec une connexion perdue. */
+    private Stop diskStop() { return new Stop(free() < 16L * 1024 * 1024 ? "space" : "disk"); }
+    private OutputStream openPart(File part, boolean append) throws Stop {
+        try { return new FileOutputStream(part, append); } catch (IOException e) { throw diskStop(); }
+    }
+    private void write(OutputStream out, byte[] b, int n) throws Stop {
+        try { out.write(b, 0, n); } catch (IOException e) { throw diskStop(); }
+    }
+
+    /** Début du morceau envoyé (« bytes 400-999/1000 » : 400), ou -1 si le serveur ne le dit pas. */
+    static long rangeStart(String v) {
+        java.util.regex.Matcher m = Pattern.compile("^bytes (\\d{1,18})-.*", Pattern.CASE_INSENSITIVE).matcher(v == null ? "" : v.trim());
+        return m.matches() ? Long.parseLong(m.group(1)) : -1;
+    }
 
     private void run(Item x) {
         File part = new File(dir, fileName(x) + ".part");
         String code = null;
+        boolean discard = false;
         try {
             //noinspection ResultOfMethodCallIgnored
             dir.mkdirs();
@@ -407,18 +445,23 @@ final class NovaDownloads {
             if (done > 0) {
                 try (FileInputStream in = new FileInputStream(part)) { headLen = Math.max(0, in.read(head)); }
                 if (done >= SIGNATURE_BYTES) {
-                    if (!videoSignature(head, headLen)) throw new Stop("server");
+                    if (!videoSignature(head, headLen)) throw new Stop("server", true);
                     checked = true;
                 }
             }
             HttpURLConnection c = open(x.url, done);
             int status = c.getResponseCode();
             if (status == 416) { part.delete(); throw new Stop("network"); }
-            if (status != 200 && status != 206) throw new Stop(status >= 500 || status == 429 ? "network" : "server");
+            // refus souvent passager (compte déjà utilisé sur la télé…) : ce qui est déjà reçu est gardé
+            if (status != 200 && status != 206) throw new Stop(status >= 500 || status == 429 ? "network" : "refused");
             if (!videoContentType(c.getContentType())) throw new Stop("server");
-            if (status == 200 && done > 0) { done = 0; headLen = 0; checked = false; }
+            long from = status == 206 ? rangeStart(c.getHeaderField("Content-Range")) : 0;
+            // le serveur ne sait pas reprendre : il recommence au début, nous aussi
+            if (from == 0 && done > 0) { done = 0; headLen = 0; checked = false; }
             long len = c.getContentLengthLong();
             long size = len > 0 ? done + len : 0;
+            // autre endroit que demandé, ou film remplacé depuis (autre taille) : coller les deux morceaux donnerait un film abîmé
+            if (done > 0 && ((from >= 0 && from != done) || (x.size > 0 && size > 0 && size != x.size))) { part.delete(); throw new Stop("network"); }
             String err = spaceCheck(size, done, free());
             if (err != null) throw new Stop(err);
             synchronized (this) { x.done = done; x.size = size; }
@@ -433,7 +476,7 @@ final class NovaDownloads {
                 while ((n = in.read(buf)) > 0) {
                     if (stopReason != null) throw new IOException("stop");
                     done += n;
-                    if (done > MAX_BYTES || (size > 0 && done > size)) throw new Stop("size");
+                    if (done > MAX_BYTES || (size > 0 && done > size)) throw new Stop("size", true);
                     // vérifié avant d'écrire : ce qui n'est pas une vidéo n'arrive jamais dans le dossier
                     if (!checked) {
                         int take = Math.min(n, SIGNATURE_BYTES - headLen);
@@ -442,12 +485,12 @@ final class NovaDownloads {
                         if (headLen < SIGNATURE_BYTES) continue;
                         if (!videoSignature(head, headLen)) throw new Stop("server");
                         checked = true;
-                        out = new FileOutputStream(part, append);
-                        for (byte[] p : pending) out.write(p);
+                        out = openPart(part, append);
+                        for (byte[] p : pending) write(out, p, p.length);
                         pending.clear();
                     } else {
-                        if (out == null) out = new FileOutputStream(part, append);
-                        out.write(buf, 0, n);
+                        if (out == null) out = openPart(part, append);
+                        write(out, buf, n);
                     }
                     synchronized (this) { x.done = done; }
                     if (System.currentTimeMillis() - lastEmit >= 1000) changed(false);
@@ -455,30 +498,31 @@ final class NovaDownloads {
                 if (stopReason != null) throw new IOException("stop");
                 if (!checked) {
                     if (!videoSignature(head, headLen)) throw new Stop("server");
-                    out = new FileOutputStream(part, append);
-                    for (byte[] p : pending) out.write(p);
+                    out = openPart(part, append);
+                    for (byte[] p : pending) write(out, p, p.length);
                 }
-                if (out == null) out = new FileOutputStream(part, append); // fichier vide déjà vérifié
+                if (out == null) out = openPart(part, append); // fichier vide déjà vérifié
             } finally {
                 if (out != null) try { out.close(); } catch (IOException ignored) { }
             }
             if (size > 0 && done < size) throw new Stop("network");
             File dest = new File(dir, fileName(x));
-            if (!part.renameTo(dest)) throw new IOException("rename");
+            if (!part.renameTo(dest)) throw new Stop("disk");
             synchronized (this) { x.done = done; x.size = done; x.state = "done"; tries.remove(x.id); }
         } catch (Stop s) {
             code = s.code;
+            discard = s.discard;
         } catch (Exception e) {
             code = "network";
         } finally {
             HttpURLConnection c = conn;
             conn = null;
             if (c != null) try { c.disconnect(); } catch (Exception ignored) { }
-            finish(x, code, part);
+            finish(x, code, part, discard);
         }
     }
 
-    private synchronized void finish(Item x, String code, File part) {
+    private synchronized void finish(Item x, String code, File part, boolean discard) {
         String reason = stopReason;
         stopReason = null;
         if (active == x) active = null;
@@ -486,7 +530,7 @@ final class NovaDownloads {
         if (!kept) deleteFiles(x); // supprimé pendant le téléchargement
         else if (code == null) { /* terminé */ }
         else if ("pause".equals(reason)) { if (x.state.equals("running")) x.state = "paused"; } // reprise demandée entre-temps : gardée
-        else if ("hold".equals(reason)) x.state = "queued";
+        else if ("hold".equals(reason)) { if (x.state.equals("running")) x.state = "queued"; } // en pause juste avant la lecture : la pause est gardée
         else if (code.equals("network") && (tries.containsKey(x.id) ? tries.get(x.id) : 0) < RETRIES) {
             int n = tries.containsKey(x.id) ? tries.get(x.id) : 0;
             tries.put(x.id, n + 1);
@@ -499,7 +543,7 @@ final class NovaDownloads {
         } else {
             tries.remove(x.id);
             // ce n'est pas une vidéo, ou elle est trop grosse : rien n'est gardé
-            if (code.equals("server") || code.equals("size")) { part.delete(); x.done = 0; }
+            if (discard) { part.delete(); x.done = 0; }
             x.state = "error"; x.error = code;
         }
         if (kept) changed(true);

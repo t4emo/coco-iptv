@@ -404,6 +404,8 @@ export const fr = {
   'dl.err.space': 'Pas assez de place',
   'dl.err.size': 'Fichier trop gros',
   'dl.err.server': "Ce n'est pas une vidéo",
+  'dl.err.refused': 'Refusé par le serveur',
+  'dl.err.disk': 'Disque inaccessible',
   'dl.err.network': 'Connexion perdue',
   'dl.err.format': 'Format non pris en charge',
 }

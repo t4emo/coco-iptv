@@ -411,6 +411,26 @@ test('catégories adultes masquées par défaut, visibles si on le demande', asy
   await expect(page.getByText('XXX Adultes').first()).toBeAttached()
 })
 
+test('titre adulte commencé puis masqué : absent de « Continuer à regarder », et retrouvé si on le réaffiche', async ({ page }) => {
+  const hide = async () => { await nav(page, 'Réglages'); await page.locator('label.toggle', { hasText: 'Masquer les catégories adultes' }).click() }
+  await login(page)
+  await hide() // réglage coupé
+  await nav(page, 'Films')
+  await page.getByText('XXX Adultes').first().click()
+  await page.locator('.poster', { hasText: 'Contenu adulte' }).first().click()
+  await page.getByRole('button', { name: 'Lecture', exact: true }).click()
+  await nav(page, 'Accueil')
+  const resume = page.locator('.resume', { hasText: 'Contenu adulte' })
+  await expect(resume).toBeVisible()
+  await hide() // réglage remis
+  await nav(page, 'Accueil')
+  await expect(page.getByRole('heading', { name: 'Films ajoutés récemment' })).toBeVisible()
+  await expect(resume).toHaveCount(0)
+  await hide()
+  await nav(page, 'Accueil')
+  await expect(resume).toBeVisible()
+})
+
 test('version Microsoft Store : catégories adultes toujours masquées, sans réglage', async ({ page }) => {
   await page.goto('/?store')
   await page.getByRole('textbox', { name: 'Adresse du serveur' }).fill(SERVER)

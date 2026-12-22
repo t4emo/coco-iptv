@@ -12,7 +12,7 @@ const state = read('src/lib/state.tsx')
 
 describe('Chaîne précédente', () => {
   it('l’application propose la dernière autre chaîne et la lance quand le lecteur la demande', () => {
-    expect(state).toMatch(/recentLiveRef\.current\.find\(\(x\) => x !== t\.stream\.stream_id\)/)
+    expect(state).toMatch(/prev = previousChannel\(recentLiveRef\.current, t\.stream\.stream_id, shownCatalog\.live\)/)
     expect(state).toMatch(/hasNext: !!prev/)
     expect(state).toMatch(/c\.target\.kind === 'live' && e\.next && s\.prev\) play\(\{ kind: 'live', stream: s\.prev \}\)/)
   })

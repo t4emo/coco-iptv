@@ -6,8 +6,11 @@ import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebViewClient;
 import com.getcapacitor.CapConfig;
 import com.getcapacitor.WebViewListener;
 import java.io.ByteArrayOutputStream;
@@ -37,6 +40,13 @@ public class MainActivity extends BridgeActivity {
         }
         // moteur web arrêté par le système (mémoire de la box saturée…) : l'application redémarre toute seule
         // au lieu de se fermer d'un coup (le catalogue est gardé, le redémarrage est rapide)
+        // demandes au serveur IPTV : redirections contrôlées, jamais vers le réseau local (voir NovaHttpGuard)
+        bridge.setWebViewClient(new BridgeWebViewClient(bridge) {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return NovaHttpGuard.handles(request) ? NovaHttpGuard.respond(request) : super.shouldInterceptRequest(view, request);
+            }
+        });
         bridge.addWebViewListener(new WebViewListener() {
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {

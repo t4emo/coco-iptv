@@ -174,6 +174,24 @@ test('téléchargement à la télécommande : film, épisode, puis page « Tél�
   await expect(page.locator('.dl-row')).toHaveCount(2)
 })
 
+test('« Télécharger la saison » : la télécommande répond encore après', async ({ page }) => {
+  await login(page)
+  await menu(page, 'Séries')
+  await openFirstCategory(page)
+  await goTo(page, 'ArrowRight', (f) => f.cls.includes('poster'), 20)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: /Lecture S1 E1|Reprendre/ })).toBeVisible()
+  await goTo(page, 'ArrowDown', (f) => f.cls.startsWith('episode'), 20)
+  await page.keyboard.press('ArrowRight') // icône de l'épisode, juste sous « Télécharger la saison »
+  await goTo(page, 'ArrowUp', (f) => f.cls.includes('season-dl'))
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.season-dl')).toBeDisabled()
+  // la flèche repart de l'endroit où on était : vers le bas, le premier épisode
+  await page.keyboard.press('ArrowDown')
+  expect((await focused(page)).cls).toMatch(/episode|ep-dl/)
+  await goTo(page, 'ArrowUp', (f) => /Lecture|Reprendre|Ma liste/.test(f.text), 20)
+})
+
 /** Numéro de la chaîne sélectionnée dans la liste */
 const selNum = async (page: Page) => Number((await page.locator('.channel.on .ch-num').textContent()) || 0)
 
@@ -465,6 +483,21 @@ test('touche Retour : des affiches aux catégories, puis l\'Accueil, et deux foi
   await expect.poll(async () => (await focused(page)).text).toMatch(/^(Lecture|Reprendre)$/)
   await back()
   await expect(page.getByText('Encore Retour pour quitter')).toBeVisible()
+})
+
+test('touche Retour sur une box lente : la catégorie est sélectionnée même si l\'image suivante arrive avant l\'affichage', async ({ page }) => {
+  await login(page)
+  await menu(page, 'Films')
+  await openFirstCategory(page)
+  // box chargée imitée : la « prochaine image » passe avant que React ait redessiné l'écran
+  await page.evaluate(() => {
+    const real = window.requestAnimationFrame
+    window.requestAnimationFrame = (cb) => { cb(performance.now()); return 0 }
+    window.dispatchEvent(new Event('nova-back'))
+    window.requestAnimationFrame = real
+  })
+  await expect(page.locator('.browse-cats.open')).toBeVisible()
+  await expect.poll(async () => (await focused(page)).cls, { timeout: 3000 }).toContain('cat')
 })
 
 test('accueil : « Continuer à regarder » se retire à la télécommande (flèche du bas puis OK)', async ({ page }) => {

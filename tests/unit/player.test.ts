@@ -1,4 +1,6 @@
 // PC : lecteur mpv piloté par son tube de commande, avec un FAUX mpv (aucun vrai lecteur lancé).
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { freshRequire, installFakeMpv, type Emitted, type FakeProc, type FakeSocket, type MpvWorld } from './fakeMpv'
 
@@ -594,6 +596,32 @@ describe('PC : revue du 20 octobre (2e passage)', () => {
     sock.feed({ event: 'end-file', reason: 'eof' })
     expect(events('player:error')[0]?.message).toBe('La connexion au flux a été perdue.')
     expect(events('player:exit')[0]).toMatchObject({ eof: false, next: false })
+  })
+
+  it('coupure à 1 h 50 d\'un film de 2 h : reprise, le film n\'est pas « vu » et rien ne s\'enchaîne', () => {
+    const { sock } = start(ep(1))
+    sock.feed({ event: 'property-change', name: 'duration', data: 7200 })
+    sock.feed({ event: 'property-change', name: 'time-pos', data: 6600 })
+    sock.written = []
+    sock.feed({ event: 'end-file', reason: 'eof' })
+    expect(sock.commands()[0]).toEqual(['set_property', 'start', '6600'])
+    expect(events('player:exit')).toEqual([])
+  })
+  it('vraie fin : dans les 30 dernières secondes, ou les 2 derniers % d\'une longue vidéo', () => {
+    for (const [dur, pos] of [[1500, 1472], [7200, 7060]]) {
+      emitted = []
+      const { sock } = start(ep(1))
+      sock.feed({ event: 'property-change', name: 'duration', data: dur })
+      sock.feed({ event: 'property-change', name: 'time-pos', data: pos })
+      sock.feed({ event: 'end-file', reason: 'eof' })
+      expect(events('player:exit')[0], String(dur)).toMatchObject({ eof: true })
+      player.stop(true)
+    }
+  })
+  it('même règle de fin sur Android et iPad', () => {
+    const src = (f: string) => fs.readFileSync(path.join(__dirname, '../..', f), 'utf8')
+    expect(src('android/app/src/main/java/io/github/t4emo/novaiptv/PlayerActivity.java')).toContain('lastPosition >= lastDuration - Math.max(30, lastDuration * 0.02)')
+    expect(src('ios/App/App/NovaVLCPlayer.swift')).toContain('lastPosition >= lastDuration - max(30, lastDuration * 0.02)')
   })
 
   it('longue pause (30 s ou plus) : la vidéo est rouverte au même endroit à la reprise', () => {

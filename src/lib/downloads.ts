@@ -7,8 +7,9 @@ import { SAFE_VALUE } from './xtream'
 
 export type DownloadState = 'queued' | 'running' | 'paused' | 'done' | 'error'
 /** space : plus assez de place ; size : fichier trop gros ; server : le serveur n'envoie pas une vidéo ;
+ *  refused : le serveur refuse (souvent passager) ; disk : disque débranché ou protégé ;
  *  network : connexion perdue ; format : format non téléchargeable */
-export type DownloadError = 'space' | 'size' | 'server' | 'network' | 'format'
+export type DownloadError = 'space' | 'size' | 'server' | 'refused' | 'disk' | 'network' | 'format'
 
 /** Ce que l'interface demande de télécharger (sans adresse : le moteur la construit lui-même). */
 export interface DownloadRequest {
@@ -77,8 +78,9 @@ export function checkDownload(r: Partial<DownloadRequest> | null | undefined): D
   }
 }
 
-/** Nom du fichier sur l'appareil : choisi ici, jamais par le serveur. */
-export const downloadFileName = (r: Pick<DownloadRequest, 'kind' | 'streamId' | 'ext'>) => `${r.kind}-${r.streamId}.${r.ext}`
+/** Nom du fichier sur l'appareil : choisi ici, jamais par le serveur. Le profil en fait partie : deux fournisseurs
+ *  peuvent donner le même numéro à deux films différents. */
+export const downloadFileName = (r: Pick<DownloadRequest, 'accountId' | 'kind' | 'streamId' | 'ext'>) => `${r.kind}-${r.streamId}-${r.accountId.slice(0, 8)}.${r.ext}`
 
 /** Le serveur envoie-t-il bien une vidéo ? (une page d'erreur HTML ou JSON est refusée) */
 export function videoContentType(type: string | null | undefined): boolean {
@@ -99,14 +101,19 @@ export function videoSignature(b: Uint8Array): boolean {
   const at = (i: number, ...v: number[]) => v.every((x, k) => b[i + k] === x)
   const ascii = (i: number, s: string) => at(i, ...Array.from(s, (c) => c.charCodeAt(0)))
   if (b.length < 12) return false
-  return ascii(4, 'ftyp') // MP4, M4V, MOV
+  // MP4 et MOV : les 4 premiers octets donnent la taille du bloc ; un programme ou une page web y a ses propres
+  // caractères (« MZ », « <!-- »…), ce qui ferait une taille impossible
+  const size = b[0] * 0x1000000 + b[1] * 0x10000 + b[2] * 0x100 + b[3]
+  const box = (name: string, max: number) => ascii(4, name) && size >= 8 && size <= max
+  return box('ftyp', 0xffff) // MP4, M4V, MOV
     || at(0, 0x1a, 0x45, 0xdf, 0xa3) // MKV, WebM
     || (ascii(0, 'RIFF') && ascii(8, 'AVI ')) // AVI
     || (b.length >= 377 && b[0] === 0x47 && b[188] === 0x47 && b[376] === 0x47) // MPEG-TS
     || at(0, 0x00, 0x00, 0x01, 0xba) // MPEG (DVD)
-    || ascii(0, 'FLV') // FLV
+    || at(0, 0x46, 0x4c, 0x56, 0x01) // FLV
     || at(0, 0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11) // WMV
-    || ascii(4, 'moov') || ascii(4, 'mdat') || ascii(4, 'free') || ascii(4, 'wide') // anciens MOV
+    || box('moov', 0x1fffffff) || box('free', 0x1fffffff) || box('wide', 0xffff) // anciens MOV
+    || box('mdat', 0x1fffffff) || (ascii(4, 'mdat') && size <= 1) // 0 : jusqu'à la fin ; 1 : taille écrite plus loin
 }
 
 /** Peut-on commencer ? (taille annoncée par le serveur, octets déjà reçus, place libre) */

@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { Clapperboard, Heart, LayoutGrid, Search } from 'lucide-react'
 import { setBackHook, useApp } from '../lib/state'
 import { byAdded, norm, normName, ratingValue, splitTitle } from '../lib/utils'
@@ -113,7 +114,7 @@ export function Browse({ kind, initialCategory }: { kind: 'movies' | 'series'; i
     if (!isTV) return
     setBackHook(() => {
       if (drawerRef.current) return false
-      setDrawer(true)
+      flushSync(() => setDrawer(true)) // affiché tout de suite : fermé, ses catégories ne peuvent pas être sélectionnées
       focusLater(() => catsRef.current?.querySelector<HTMLElement>('[data-nav-current]'))
       return true
     })

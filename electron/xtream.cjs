@@ -1,6 +1,7 @@
 // Client Xtream Codes. Tout ce qui revient du serveur est traité comme de la donnée :
 // actions et paramètres sur liste blanche, JSON uniquement, taille et durée limitées.
 const { t } = require('./i18n.cjs')
+const { guardedFetch } = require('./netguard.cjs')
 
 const ACTIONS = new Set([
   'get_live_categories', 'get_live_streams',
@@ -54,7 +55,8 @@ async function call(account, action, params = {}, timeoutMs = 45000) {
   }
   let res
   try {
-    res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'follow', headers: { Accept: 'application/json' } })
+    // redirections suivies une à une : jamais vers le réseau local (sauf si le serveur IPTV y est lui-même)
+    res = await guardedFetch(url.href, { allowed: (h) => h === url.host, signal: AbortSignal.timeout(timeoutMs), headers: { Accept: 'application/json' } })
   } catch (e) {
     if (e.name === 'TimeoutError') throw new Error(t('serverTimeout'))
     // adresse mal tapée, port fermé, certificat https invalide (fréquent chez les fournisseurs IPTV)
@@ -64,6 +66,7 @@ async function call(account, action, params = {}, timeoutMs = 45000) {
     if (/CERT|SSL|TLS/i.test(code)) throw new Error(t('serverCert'))
     throw new Error(t('serverUnreachable'))
   }
+  if (!res) throw new Error(t('serverUnreachable')) // redirection refusée
   if (res.status === 401 || res.status === 403) throw new Error(t('loginWrong'))
   if (!res.ok) throw new Error(t('serverError', [res.status]))
   const text = (await readLimited(res, MAX_BYTES)).toString('utf8')

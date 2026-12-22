@@ -52,14 +52,19 @@ func novaVideoSignature(_ b: [UInt8]) -> Bool {
     }
     func ascii(_ i: Int, _ s: String) -> Bool { at(i, Array(s.utf8)) }
     guard n >= 12 else { return false }
-    return ascii(4, "ftyp")
+    // bloc MP4 ou MOV : 4 octets de taille puis son nom ; un programme ou une page web y donne une taille impossible
+    let size = b[0..<4].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+    func box(_ name: String, _ sizes: ClosedRange<UInt32>) -> Bool { ascii(4, name) && sizes.contains(size) }
+    // 0 : jusqu'à la fin du fichier ; 1 : taille écrite plus loin
+    let mov = box("moov", 8...0x1fff_ffff) || box("free", 8...0x1fff_ffff) || box("wide", 8...0xffff)
+        || box("mdat", 8...0x1fff_ffff) || box("mdat", 0...1)
+    return mov || box("ftyp", 8...0xffff)
         || at(0, [0x1a, 0x45, 0xdf, 0xa3])
         || (ascii(0, "RIFF") && ascii(8, "AVI "))
         || (n >= 377 && b[0] == 0x47 && b[188] == 0x47 && b[376] == 0x47)
         || at(0, [0x00, 0x00, 0x01, 0xba])
-        || ascii(0, "FLV")
+        || at(0, [0x46, 0x4c, 0x56, 0x01])
         || at(0, [0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11])
-        || ascii(4, "moov") || ascii(4, "mdat") || ascii(4, "free") || ascii(4, "wide")
 }
 
 /// Le serveur envoie-t-il bien une vidéo ? (une page d'erreur HTML ou JSON est refusée)
@@ -67,6 +72,12 @@ func novaVideoContentType(_ type: String?) -> Bool {
     let t = (type ?? "").lowercased().split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
     if t.isEmpty { return true }
     return !(t.hasPrefix("text/") || t.contains("json") || t.contains("xml") || t.contains("html") || t.hasPrefix("image/"))
+}
+
+/// Réponse qui n'est pas le film (compte déjà utilisé, page d'erreur…) : souvent passager, le reçu reste valable.
+func novaRefused(_ r: URLResponse?) -> Bool {
+    guard let http = r as? HTTPURLResponse else { return false }
+    return (http.statusCode != 200 && http.statusCode != 206) || !novaVideoContentType(http.value(forHTTPHeaderField: "Content-Type"))
 }
 
 func novaSpaceCheck(size: Int64, done: Int64, free: Int64?) -> String? {
@@ -131,16 +142,21 @@ final class NovaDownloadItem: Codable {
     var state = "queued", error: String?
     var done: Int64 = 0, size: Int64 = 0
     var addedAt: Double = 0
+    /// nom du fichier, avec le profil (nil : ancien nom, jusqu'à la version 1.3.8)
+    var file: String?
     /// lien du serveur : en mémoire seulement (jamais écrit sur le disque)
     var url: URL?
 
     enum CodingKeys: String, CodingKey {
-        case id, accountId, kind, streamId, ext, title, subtitle, image, episodeTitle, seriesId, season, episodeNum, state, error, done, size, addedAt
+        case id, accountId, kind, streamId, ext, title, subtitle, image, episodeTitle, seriesId, season, episodeNum, state, error, done, size, addedAt, file
     }
 
     init() {}
 
-    var fileName: String { "\(kind)-\(streamId).\(ext)" }
+    /// Le profil fait partie du nom : deux fournisseurs peuvent donner le même numéro à deux films différents.
+    var newName: String { "\(kind)-\(streamId)-\(accountId.prefix(8)).\(ext)" }
+    /// Les films téléchargés jusqu'à la version 1.3.8 gardent leur ancien nom.
+    var fileName: String { file ?? "\(kind)-\(streamId).\(ext)" }
 
     /// Demande vérifiée et nettoyée, ou nil si refusée (comme checkDownload).
     static func check(_ r: [String: Any]) -> NovaDownloadItem? {
@@ -205,11 +221,15 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
     private var held = false
     private var activeId: String?
     private var task: URLSessionDownloadTask?
-    /// pourquoi on arrête la tâche en cours : pause, hold (lecture), remove, size, space, server
+    /// pourquoi on arrête la tâche en cours : pause, hold (lecture), remove, size, space, server, refused, disk
     private var stopReason: String?
     /// reprise après une pause ou une coupure : en mémoire seulement
     private var resumeData: [String: Data] = [:]
     private var tries: [String: Int] = [:]
+    /// échecs à la suite (refus du serveur, connexion perdue) : au premier, ce qui est déjà reçu est gardé
+    private var refusals: [String: Int] = [:]
+    /// données de la reprise en cours, à garder si le serveur la refuse
+    private var resumedWith: Data?
     private var checkedHosts: Set<String> = []
     private var lastEmit = Date.distantPast
     private let dir: URL
@@ -257,6 +277,8 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
             x.subtitle = raw.subtitle; x.image = raw.image; x.episodeTitle = raw.episodeTitle
             x.seriesId = raw.seriesId; x.season = raw.season; x.episodeNum = raw.episodeNum
             x.done = max(0, raw.done); x.size = max(0, raw.size); x.addedAt = raw.addedAt
+            // le nom enregistré n'est repris que si c'est bien celui que Coco aurait choisi
+            x.file = raw.file == x.newName ? x.newName : nil
             // au démarrage, rien ne repart tout seul : le lien n'est plus connu
             x.state = raw.state == "done" || raw.state == "error" ? raw.state : "paused"
             x.error = x.state == "error" ? (raw.error ?? "network") : nil
@@ -289,6 +311,7 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
             for (i, r) in reqs.prefix(500).enumerated() {
                 guard let x = NovaDownloadItem.check(r), self.find(x.id) == nil, let url = x.matches(r["url"] as? String) else { continue }
                 x.url = url
+                x.file = x.newName
                 x.addedAt = now + Double(i)
                 self.items.append(x)
             }
@@ -390,9 +413,11 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
         stopReason = nil
         task = nil
         checkedHosts = []
+        resumedWith = nil
         x.state = "running"; x.error = nil
         changed()
         if let data = resumeData.removeValue(forKey: x.id) {
+            resumedWith = data
             start(session.downloadTask(withResumeData: data), x)
         } else {
             probe(x, url)
@@ -435,7 +460,7 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
                         } else { code = "server" }
                     } else { code = "server" }
                 } else {
-                    code = http.statusCode >= 500 || http.statusCode == 429 ? "network" : "server"
+                    code = http.statusCode >= 500 || http.statusCode == 429 ? "network" : "refused"
                 }
             } catch {
                 code = "network"
@@ -463,10 +488,11 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
         if let x = find(id) {
             if code == nil && x.state == "done" {
                 tries[id] = nil
+                refusals[id] = nil
             } else if reason == "pause" {
                 if x.state == "running" { x.state = "paused" } // reprise demandée entre-temps : gardée
             } else if reason == "hold" {
-                x.state = "queued"
+                if x.state == "running" { x.state = "queued" } // en pause juste avant la lecture : la pause est gardée
             } else if reason == "remove" {
                 // déjà retiré
             } else if (code ?? "network") == "network" && reason == nil && (tries[id] ?? 0) < 5 {
@@ -480,9 +506,16 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
                 }
             } else {
                 tries[id] = nil
-                resumeData[id] = nil
                 let c = reason ?? code ?? "network"
-                if c == "server" || c == "size" { x.done = 0 }
+                if c == "refused" || c == "network" {
+                    // souvent passager (compte déjà utilisé sur la télé, coupure…) : le reçu est gardé pour « Reprendre » ;
+                    // au deuxième échec à la suite, le lien gardé ne vaut sans doute plus rien : on repartira du début
+                    refusals[id] = (refusals[id] ?? 0) + 1
+                    if (refusals[id] ?? 0) > 1 { resumeData[id] = nil; refusals[id] = nil }
+                } else {
+                    resumeData[id] = nil
+                }
+                if resumeData[id] == nil { x.done = 0 }
                 x.state = "error"; x.error = c
             }
             changed()
@@ -518,6 +551,8 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
             if novaResolvesLocal(host) { stop("server"); return }
             checkedHosts.insert(host)
         }
+        // page d'erreur du serveur : ce ne sont pas des octets du film
+        if novaRefused(downloadTask.response) { return }
         if totalBytesWritten > novaDownloadMaxBytes || totalBytesExpectedToWrite > novaDownloadMaxBytes { stop("size"); return }
         x.done = totalBytesWritten
         if totalBytesExpectedToWrite > 0 { x.size = totalBytesExpectedToWrite }
@@ -527,6 +562,13 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard let id = downloadTask.taskDescription, let x = find(id) else { try? FileManager.default.removeItem(at: location); return }
         let http = downloadTask.response as? HTTPURLResponse
+        // refusé par le serveur : la page reçue est jetée, mais la reprise reste possible (voir finish)
+        if let s = http?.statusCode, novaRefused(http) {
+            try? FileManager.default.removeItem(at: location)
+            if let data = resumedWith { resumeData[id] = data }
+            if stopReason == nil && s < 500 && s != 429 { stopReason = "refused" } // 5xx : nouvel essai plus tard
+            return
+        }
         var ok = http.map { ($0.statusCode == 200 || $0.statusCode == 206) && novaVideoContentType($0.value(forHTTPHeaderField: "Content-Type")) } ?? false
         // le fichier reçu doit lui aussi commencer comme une vidéo, sinon il est effacé sans être gardé
         if ok, let h = try? FileHandle(forReadingFrom: location) {
@@ -554,12 +596,15 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
             x.state = "done"; x.done = size; x.size = size
         } catch {
             try? FileManager.default.removeItem(at: location)
+            if stopReason == nil { stopReason = "disk" }
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let id = task.taskDescription else { return }
         if let data = (error as NSError?)?.userInfo[NSURLSessionDownloadTaskResumeData] as? Data, stopReason != "remove" { resumeData[id] = data }
+        // reprise coupée avant d'avoir recommencé : ce qui servait à reprendre est encore valable
+        else if error != nil, stopReason != "remove", resumeData[id] == nil, let data = resumedWith { resumeData[id] = data }
         let x = find(id)
         if error == nil, x?.state == "done" { finish(id, code: nil); return }
         // fichier refusé (raison posée plus haut), coupure ou arrêt demandé
@@ -586,6 +631,46 @@ final class NovaRedirectGuard: NSObject, URLSessionTaskDelegate {
         DispatchQueue.global(qos: .utility).async {
             completionHandler(host == self.home || !novaResolvesLocal(host) ? request : nil)
         }
+    }
+}
+
+/// Demandes au serveur IPTV (catalogue, fiches, programme TV). Capacitor les envoie avec `URLSession.shared`, qui suivrait
+/// les redirections même vers la box Internet ou un autre appareil de la maison : ici, chacune est vérifiée avant d'être
+/// suivie, comme sur PC (netguard.cjs). Le serveur IPTV du profil reste joignable, même installé à la maison.
+final class NovaApiGuard: URLProtocol {
+    private static let seen = "NovaApiGuard.seen"
+    private var session: URLSession?
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        guard let u = request.url, let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return false }
+        return u.path == "/player_api.php" && URLProtocol.property(forKey: seen, in: request) == nil
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let copy = (request as NSURLRequest).mutableCopy() as? NSMutableURLRequest else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        URLProtocol.setProperty(true, forKey: NovaApiGuard.seen, in: copy)
+        let home = request.url?.host?.lowercased() ?? ""
+        let s = URLSession(configuration: .ephemeral, delegate: NovaRedirectGuard(home: home), delegateQueue: nil)
+        session = s
+        s.dataTask(with: copy as URLRequest) { [weak self] data, response, error in
+            guard let self = self else { return }
+            if let error = error { self.client?.urlProtocol(self, didFailWithError: error); return }
+            // redirection refusée : iOS rend la réponse 3xx elle-même, que l'interface traite comme une erreur du serveur
+            if let response = response { self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed) }
+            if let data = data { self.client?.urlProtocol(self, didLoad: data) }
+            self.client?.urlProtocolDidFinishLoading(self)
+        }.resume()
+        s.finishTasksAndInvalidate()
+    }
+
+    override func stopLoading() {
+        session?.invalidateAndCancel()
+        session = nil
     }
 }
 

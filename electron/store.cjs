@@ -9,16 +9,49 @@ const { t } = require('./i18n.cjs')
 const dir = () => app.getPath('userData')
 const file = (name) => path.join(dir(), name)
 
+// Chaque fichier a une copie (« .bak »), écrite juste après lui : une coupure de courant n'abîme jamais les deux.
+// Un fichier illisible n'est jamais pris pour un fichier vide : sa copie le remplace, et il est mis de côté
+// (« .abime ») avant d'être réécrit.
+const damaged = new Set()
+
+/** contenu du fichier s'il est du type attendu (liste ou objet) ; null : absent ; undefined : illisible */
+function readFile(target, fallback) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const x = JSON.parse(fs.readFileSync(target, 'utf8'))
+      return x && typeof x === 'object' && Array.isArray(x) === Array.isArray(fallback) ? x : undefined
+    } catch (e) {
+      if (e.code === 'ENOENT') return null
+      if (!e.code || attempt >= 3) return undefined
+      // fichier tenu un instant par un antivirus : on attend un peu (erreur du système, pas du contenu)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40)
+    }
+  }
+}
 function readJson(name, fallback) {
-  try { return JSON.parse(fs.readFileSync(file(name), 'utf8')) } catch { return fallback }
+  const main = readFile(file(name), fallback)
+  if (main) { damaged.delete(name); return main }
+  if (main === undefined) damaged.add(name)
+  return readFile(file(name) + '.bak', fallback) || fallback // rien du tout : premier lancement
 }
 function writeJson(name, data) {
   const target = file(name)
   fs.mkdirSync(path.dirname(target), { recursive: true })
-  const tmp = target + '.tmp'
+  const text = JSON.stringify(data)
   // lisible par ce seul compte de l'ordinateur (comptes, secrets chiffrés…)
-  fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 })
-  fs.renameSync(tmp, target)
+  const put = (to) => {
+    const tmp = to + '.tmp'
+    const h = fs.openSync(tmp, 'w', 0o600)
+    // vraiment sur le disque avant de remplacer l'ancien fichier
+    try { fs.writeFileSync(h, text); fs.fsyncSync(h) } finally { fs.closeSync(h) }
+    fs.renameSync(tmp, to)
+  }
+  if (damaged.has(name)) {
+    try { fs.renameSync(target, target + '.abime') } catch (e) { if (e.code !== 'ENOENT') throw e }
+    damaged.delete(name)
+  }
+  put(target)
+  try { put(target + '.bak') } catch { /* la copie sera refaite au prochain enregistrement */ }
 }
 
 // ---------- comptes ----------
@@ -75,6 +108,8 @@ const accounts = {
   remove(id) {
     const safe = checkId(id)
     writeJson('accounts.json', readJson('accounts.json', []).filter((x) => x.id !== safe))
+    // un ancien fichier mis de côté peut encore contenir ce profil
+    fs.rmSync(file('accounts.json.abime'), { force: true })
     cache.clear(safe)
   },
 }
@@ -105,6 +140,11 @@ const RESERVED = new Set(['__proto__', 'constructor', 'prototype'])
 const validKey = (key) => typeof key === 'string' && KEY.test(key) && !RESERVED.has(key)
 let userData = null
 let saveTimer = null
+/** Disque plein, fichier tenu par un antivirus… : l'application continue et réessaie un peu plus tard. */
+function saveUserData() {
+  clearTimeout(saveTimer)
+  try { writeJson('userdata.json', userData) } catch { saveTimer = setTimeout(saveUserData, 5000) }
+}
 const kv = {
   get(key) {
     if (!validKey(key)) throw new Error(t('badKey'))
@@ -116,10 +156,10 @@ const kv = {
     userData ??= readJson('userdata.json', {})
     userData[key] = value
     clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => writeJson('userdata.json', userData), 400)
+    saveTimer = setTimeout(saveUserData, 400)
   },
   flush() {
-    if (userData) { clearTimeout(saveTimer); writeJson('userdata.json', userData) }
+    if (userData) saveUserData()
   },
 }
 
