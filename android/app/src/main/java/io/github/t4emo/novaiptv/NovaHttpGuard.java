@@ -29,7 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class NovaHttpGuard {
     private static final int MAX_HOPS = 5;
-    /** serveurs IPTV des profils utilisés depuis l'ouverture : leurs affiches peuvent être à la maison, comme eux */
+    /** serveurs IPTV des profils : seuls à pouvoir être à la maison */
     private static final Set<String> SERVERS = ConcurrentHashMap.newKeySet();
 
     private NovaHttpGuard() { }
@@ -44,16 +44,17 @@ final class NovaHttpGuard {
         return target != null && target.toLowerCase(Locale.ROOT).matches("^https?://.*");
     }
 
-    /**
-     * La première adresse est-elle déjà permise ? Oui pour le serveur IPTV (adresse du profil, que seule l'interface
-     * construit), et pour une adresse IP ou un nom local écrits tels quels : l'interface les a déjà vérifiés
-     * (img() dans api.ts). Un nom ordinaire, lui, peut cacher une adresse de la maison : à vérifier.
-     */
-    static boolean trusted(URL u) {
-        String host = u.getHost().toLowerCase(Locale.ROOT);
-        if ("/player_api.php".equals(u.getPath())) { SERVERS.add(host); return true; }
-        return SERVERS.contains(host) || host.matches("^[0-9.]+$") || host.contains(":") || NovaDownloads.localName(host);
+    /** Un serveur IPTV d'un profil, donné par l'interface (jamais déduit d'une adresse demandée). */
+    static void allow(String server) {
+        try { SERVERS.add(key(new URL(server))); } catch (IOException e) { /* adresse invalide */ }
     }
+
+    /** nom et port : un autre service du même appareil n'est pas le serveur IPTV */
+    private static String key(URL u) {
+        return u.getHost().toLowerCase(Locale.ROOT) + ":" + (u.getPort() < 0 ? u.getDefaultPort() : u.getPort());
+    }
+
+    static boolean trusted(URL u) { return SERVERS.contains(key(u)); }
 
     private static boolean resolvesLocal(String host) throws IOException {
         if (NovaDownloads.localName(host)) return true;

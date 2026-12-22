@@ -10,7 +10,7 @@ import org.json.JSONArray;
 
 /**
  * Téléchargements, vus depuis l'interface (« NovaDownloads », la même que sur l'iPad) : list, add, pause, resume,
- * remove, hold, space, et l'événement « change ». Tout le travail est dans NovaDownloads.
+ * remove, hold, space, servers, et l'événement « change ». Tout le travail est dans NovaDownloads.
  */
 @CapacitorPlugin(name = "NovaDownloads")
 public class NovaDownloadsPlugin extends Plugin {
@@ -24,6 +24,14 @@ public class NovaDownloadsPlugin extends Plugin {
             e.put("items", items);
             notifyListeners("change", e);
         };
+    }
+
+    /** Serveurs IPTV des profils, donnés par l'interface : voir NovaHttpGuard. */
+    @PluginMethod
+    public void servers(PluginCall call) {
+        JSONArray urls = call.getArray("urls");
+        for (int i = 0; urls != null && i < urls.length(); i++) NovaHttpGuard.allow(urls.optString(i));
+        call.resolve();
     }
 
     @PluginMethod

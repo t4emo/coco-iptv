@@ -40,14 +40,12 @@ describe('Redirections du serveur IPTV', () => {
     expect(main).toContain('NovaHttpGuard.handles(request)')
     expect(guard).toContain('setInstanceFollowRedirects(false)')
     expect(guard).toContain('NovaDownloads.isLocal(')
-    expect(guard).toContain('/player_api.php')
   })
   it('iPad : les demandes au serveur IPTV passent par le contrôle des redirections', () => {
     expect(read('ios/App/App/NovaPlayer.swift')).toContain('URLProtocol.registerClass(NovaApiGuard.self)')
     const swift = read('ios/App/App/NovaDownloads.swift')
     expect(swift).toContain('final class NovaApiGuard: URLProtocol')
     expect(swift).toMatch(/data\(for: [^\n]*delegate: NovaRedirectGuard\(home: host\)\)/)
-    expect(swift).toContain('/player_api.php')
   })
   it('Android et iPad : les affiches aussi, pas seulement le catalogue', () => {
     const guard = read('android/app/src/main/java/io/github/t4emo/novaiptv/NovaHttpGuard.java')
@@ -59,6 +57,25 @@ describe('Redirections du serveur IPTV', () => {
     expect(can).not.toContain('player_api')
     expect(can).toContain('forHTTPHeaderField: "Range") == nil') // l'essai des téléchargements a son propre contrôle
     expect(swift).toMatch(/if !trusted, await NovaApiGuard\.resolvesLocal\(host\)/)
+  })
+  it('Android et iPad : seule l\'app dit quels serveurs sont permis à la maison, jamais l\'adresse demandée', () => {
+    // une affiche « http://piege.example/player_api.php » ne doit pas passer pour le serveur du profil
+    const guard = read('android/app/src/main/java/io/github/t4emo/novaiptv/NovaHttpGuard.java')
+    const swift = read('ios/App/App/NovaDownloads.swift')
+    expect(guard).not.toContain('player_api')
+    expect(swift.slice(swift.indexOf('final class NovaApiGuard'))).not.toContain('player_api')
+    expect(read('android/app/src/main/java/io/github/t4emo/novaiptv/NovaDownloadsPlugin.java')).toContain('NovaHttpGuard.allow(')
+    expect(swift).toContain('CAPPluginMethod(name: "servers"')
+    expect(swift).toContain('NovaApiGuard.allow(')
+    // la liste est arrivée avant la première demande au serveur
+    const api = read('src/lib/api.ts')
+    expect(api).toMatch(/await rememberHosts\(\[a\.server\]\)[\s\S]{0,900}fetch\(u,/)
+  })
+  it('iPad : les réponses (adresses avec mot de passe) ne sont pas gardées sur le disque', () => {
+    const swift = read('ios/App/App/NovaDownloads.swift')
+    const guard = swift.slice(swift.indexOf('final class NovaApiGuard'))
+    expect(guard).toContain('URLSessionConfiguration.ephemeral')
+    expect(guard).toContain('config.urlCache = nil')
   })
   it('iPad : une page d\'erreur sans fin est coupée, sans perdre ce qui est déjà reçu', () => {
     const swift = read('ios/App/App/NovaDownloads.swift')

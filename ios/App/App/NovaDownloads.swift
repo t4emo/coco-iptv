@@ -646,11 +646,13 @@ final class NovaRedirectGuard: NSObject, URLSessionTaskDelegate {
 final class NovaApiGuard: URLProtocol {
     /// une seule session pour toutes les demandes : les connexions sont réutilisées (affiches). Elle ne repasse pas ici.
     private static let session: URLSession = {
-        let config = URLSessionConfiguration.default
+        // rien sur le disque : les adresses du serveur IPTV contiennent le mot de passe
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
         config.protocolClasses = config.protocolClasses?.filter { $0 != NovaApiGuard.self }
         return URLSession(configuration: config)
     }()
-    /// serveurs IPTV des profils utilisés depuis l'ouverture : leurs affiches peuvent être à la maison, comme eux
+    /// serveurs IPTV des profils : seuls à pouvoir être à la maison
     private static var servers: Set<String> = []
     private static let lock = NSLock()
     private var job: Task<Void, Never>?
@@ -663,15 +665,25 @@ final class NovaApiGuard: URLProtocol {
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
-    /// La première adresse est-elle déjà permise ? Oui pour le serveur IPTV (adresse du profil, que seule l'interface
-    /// construit), et pour une adresse IP ou un nom local écrits tels quels : l'interface les a déjà vérifiés (img() dans
-    /// api.ts). Un nom ordinaire, lui, peut cacher une adresse de la maison : à vérifier.
-    private static func isTrusted(_ url: URL, _ host: String) -> Bool {
+    /// Un serveur IPTV d'un profil, donné par l'interface (jamais déduit d'une adresse demandée).
+    static func allow(_ server: String) {
+        guard let url = URL(string: server), let k = key(url) else { return }
         lock.lock()
         defer { lock.unlock() }
-        if url.path == "/player_api.php" { servers.insert(host); return true }
-        return servers.contains(host) || host.contains(":") || host.allSatisfy { $0 == "." || ("0"..."9").contains($0) }
-            || host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local")
+        servers.insert(k)
+    }
+
+    /// nom et port : un autre service du même appareil n'est pas le serveur IPTV
+    private static func key(_ url: URL) -> String? {
+        guard let host = url.host?.lowercased() else { return nil }
+        return "\(host):\(url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80))"
+    }
+
+    private static func isTrusted(_ url: URL) -> Bool {
+        guard let k = key(url) else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        return servers.contains(k)
     }
 
     /// Recherche du nom (bloquante) hors des fils de Swift.
@@ -687,7 +699,7 @@ final class NovaApiGuard: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL))
             return
         }
-        let trusted = NovaApiGuard.isTrusted(url, host)
+        let trusted = NovaApiGuard.isTrusted(url)
         job = Task { [weak self] in
             do {
                 if !trusted, await NovaApiGuard.resolvesLocal(host) { throw URLError(.cannotConnectToHost) }
@@ -724,12 +736,19 @@ public class NovaDownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "hold", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "space", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "servers", returnType: CAPPluginReturnPromise),
     ]
 
     override public func load() {
         NovaDownloadStore.shared.onChange = { [weak self] items in
             self?.notifyListeners("change", data: ["items": items])
         }
+    }
+
+    /// Serveurs IPTV des profils, donnés par l'interface : voir NovaApiGuard.
+    @objc func servers(_ call: CAPPluginCall) {
+        for case let url as String in (call.getArray("urls") ?? []) { NovaApiGuard.allow(url) }
+        call.resolve()
     }
 
     @objc func list(_ call: CAPPluginCall) {

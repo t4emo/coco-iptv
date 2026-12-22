@@ -146,6 +146,8 @@ interface NovaDownloadsPlugin {
   remove(o: { id: string }): Promise<void>
   hold(o: { on: boolean }): Promise<void>
   space(): Promise<{ free?: number; used?: number }>
+  /** serveurs IPTV des profils : seuls à pouvoir être joints s'ils sont à la maison (NovaHttpGuard, NovaApiGuard) */
+  servers(o: { urls: string[] }): Promise<void>
   addListener(event: 'change', cb: (e: { items: DownloadItem[] }) => void): Promise<{ remove(): Promise<void> }>
 }
 const NovaDownloads = isNative ? registerPlugin<NovaDownloadsPlugin>('NovaDownloads') : null
@@ -254,6 +256,7 @@ function demoApi(): NovaApi {
     u.searchParams.set('username', a.username); u.searchParams.set('password', a.password)
     if (action) u.searchParams.set('action', action)
     for (const [k, v] of Object.entries(params)) u.searchParams.set(k, String(v))
+    await rememberHosts([a.server])
     let r: Response
     try {
       // AbortSignal.timeout n'existe qu'à partir d'iOS 16
@@ -292,7 +295,7 @@ function demoApi(): NovaApi {
           all = await Promise.all(all.map((a) => (a.password != null ? protect(a) : a)))
           ls.set('accounts', all)
         }
-        all.forEach((a) => rememberHost(a.server))
+        await rememberHosts(all.map((a) => a.server))
         return all.map(({ password: _p, ...a }) => a)
       },
       login: async (f) => {
@@ -308,7 +311,6 @@ function demoApi(): NovaApi {
         const name = String(f.name || '').trim().slice(0, 40) || username
         const acc = await protect({ id, name, server, username, password, encrypted: false })
         passwords.set(id, password)
-        rememberHost(server)
         ls.set('accounts', [...all.filter((a) => a.id !== id), acc])
         const { password: _p, ...pub } = acc
         // le mot de passe renvoyé par le serveur ne reste pas dans l'interface (comme sur PC)
@@ -522,4 +524,16 @@ export function img(url?: string | null): string {
 
 /** serveurs IPTV des profils enregistrés (leurs logos peuvent être sur le réseau local) */
 const accountHosts = new Set<string>()
-const rememberHost = (server: string) => { try { accountHosts.add(new URL(server).host) } catch { /* adresse invalide */ } }
+const allowed = new Map<string, Promise<void>>()
+/** Le système doit connaître ces serveurs avant la première demande : c'est l'app qui les donne, jamais une adresse reçue. */
+async function rememberHosts(list: string[]) {
+  await Promise.all(list.map((server) => {
+    let u: URL
+    try { u = new URL(server) } catch { return undefined /* adresse invalide */ }
+    accountHosts.add(u.host)
+    if (!NovaDownloads) return undefined
+    let p = allowed.get(u.origin)
+    if (!p) allowed.set(u.origin, p = NovaDownloads.servers({ urls: [u.origin] }).catch(() => { allowed.delete(u.origin) }))
+    return p
+  }))
+}
