@@ -45,13 +45,13 @@ describe('Redirections du serveur IPTV', () => {
     expect(read('ios/App/App/NovaPlayer.swift')).toContain('URLProtocol.registerClass(NovaApiGuard.self)')
     const swift = read('ios/App/App/NovaDownloads.swift')
     expect(swift).toContain('final class NovaApiGuard: URLProtocol')
-    expect(swift).toMatch(/data\(for: [^\n]*delegate: NovaRedirectGuard\(home: host\)\)/)
+    expect(swift).toMatch(/data\(for: [^\n]*delegate: NovaApiGuard\.redirects\)/)
   })
   it('Android et iPad : les affiches aussi, pas seulement le catalogue', () => {
     const guard = read('android/app/src/main/java/io/github/t4emo/novaiptv/NovaHttpGuard.java')
     const handles = guard.slice(guard.indexOf('static boolean handles('), guard.indexOf('static boolean trusted('))
     expect(handles).not.toContain('player_api')
-    expect(guard).toMatch(/if \(!trusted && resolvesLocal\(home\)\) return null;/)
+    expect(guard).toMatch(/if \(!trusted\(u\) && resolvesLocal\(u\.getHost\(\)\)\) return null;/)
     const swift = read('ios/App/App/NovaDownloads.swift')
     const can = swift.slice(swift.indexOf('override class func canInit('), swift.indexOf('override class func canonicalRequest('))
     expect(can).not.toContain('player_api')
@@ -70,6 +70,16 @@ describe('Redirections du serveur IPTV', () => {
     // la liste est arrivée avant la première demande au serveur
     const api = read('src/lib/api.ts')
     expect(api).toMatch(/await rememberHosts\(\[a\.server\]\)[\s\S]{0,900}fetch\(u,/)
+  })
+  it('Android et iPad : un autre port du même appareil est vérifié aussi, à chaque étape (comme sur PC)', () => {
+    // serveur IPTV à la maison sur le port 8080 : il ne peut pas renvoyer vers la page de réglages (port 80) du même appareil
+    const downloads = read('android/app/src/main/java/io/github/t4emo/novaiptv/NovaDownloads.java')
+    expect(downloads).toContain('if (!NovaHttpGuard.key(u).equals(home)) {')
+    expect(downloads).not.toContain('host.equalsIgnoreCase(home)')
+    const swift = read('ios/App/App/NovaDownloads.swift')
+    expect(swift).not.toMatch(/host == (self\.)?home/)
+    expect(swift).not.toMatch(/checkedHosts/)
+    expect(swift).toMatch(/completionHandler\(self\.allowed\(place\) \|\| !novaResolvesLocal\(host\) \? request : nil\)/)
   })
   it('iPad : les réponses (adresses avec mot de passe) ne sont pas gardées sur le disque', () => {
     const swift = read('ios/App/App/NovaDownloads.swift')

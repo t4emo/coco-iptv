@@ -50,7 +50,7 @@ final class NovaHttpGuard {
     }
 
     /** nom et port : un autre service du même appareil n'est pas le serveur IPTV */
-    private static String key(URL u) {
+    static String key(URL u) {
         return u.getHost().toLowerCase(Locale.ROOT) + ":" + (u.getPort() < 0 ? u.getDefaultPort() : u.getPort());
     }
 
@@ -73,7 +73,7 @@ final class NovaHttpGuard {
             }
             if (agent != null) headers.put("User-Agent", agent);
             String target = request.getUrl().getQueryParameter(Bridge.CAPACITOR_HTTP_INTERCEPTOR_URL_PARAM);
-            HttpURLConnection c = open(target, headers, trusted(new URL(target)));
+            HttpURLConnection c = open(target, headers);
             if (c == null) return refused();
             int status = c.getResponseCode();
             InputStream body = c.getErrorStream();
@@ -102,14 +102,12 @@ final class NovaHttpGuard {
     }
 
     /** Ouvre l'adresse en suivant les redirections une à une ; null si l'une mène au réseau local, ou s'il y en a trop. */
-    static HttpURLConnection open(String start, Map<String, String> headers, boolean trusted) throws IOException {
+    static HttpURLConnection open(String start, Map<String, String> headers) throws IOException {
         URL u = new URL(start);
-        String home = u.getHost();
-        if (!trusted && resolvesLocal(home)) return null;
         for (int hop = 0; hop < MAX_HOPS; hop++) {
             String scheme = u.getProtocol().toLowerCase(Locale.ROOT);
             if (!scheme.equals("http") && !scheme.equals("https")) return null;
-            if (!u.getHost().equalsIgnoreCase(home) && resolvesLocal(u.getHost())) return null;
+            if (!trusted(u) && resolvesLocal(u.getHost())) return null;
             HttpURLConnection c = (HttpURLConnection) u.openConnection();
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(20000);

@@ -550,16 +550,16 @@ final class NovaDownloads {
         pump();
     }
 
-    /** Ouvre le lien en suivant les redirections une à une : jamais vers le réseau local (sauf le serveur IPTV). */
+    /** Ouvre le lien en suivant les redirections une à une : jamais vers le réseau local (sauf le serveur IPTV, nom et port). */
     private HttpURLConnection open(String start, long from) throws Exception {
-        String home = new URL(start).getHost();
+        String home = NovaHttpGuard.key(new URL(start));
         String url = start;
         for (int hop = 0; hop < 5; hop++) {
             URL u = new URL(url);
             String scheme = u.getProtocol().toLowerCase(Locale.ROOT);
             if (!scheme.equals("http") && !scheme.equals("https")) throw new Stop("server");
             String host = u.getHost();
-            if (!host.equalsIgnoreCase(home)) {
+            if (!NovaHttpGuard.key(u).equals(home)) {
                 if (localName(host)) throw new Stop("server");
                 for (InetAddress a : InetAddress.getAllByName(host)) if (isLocal(a)) throw new Stop("server");
             }

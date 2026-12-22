@@ -205,7 +205,7 @@ describe('Android et iPad : lien et lecture du fichier téléchargé', () => {
     // redirections vérifiées avant d'être suivies : pendant l'essai ET pendant le téléchargement en arrière-plan
     expect(swift.match(/willPerformHTTPRedirection/g)?.length).toBe(2)
     // à la fin, l'adresse d'où vient vraiment le fichier est revérifiée avant de le garder
-    expect(swift).toMatch(/if h != original && !checkedHosts\.contains\(h\) && novaResolvesLocal\(h\) \{ ok = false \}/)
+    expect(swift).toMatch(/if place != original && !checkedPlaces\.contains\(place\) && novaResolvesLocal\(h\) \{ ok = false \}/)
     expect(swift).toContain('isExcludedFromBackup = true')
     // le fichier reçu est revérifié avant d'être gardé
     expect(swift).toMatch(/ok = novaVideoSignature\(head\)/)

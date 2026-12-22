@@ -135,6 +135,12 @@ func novaResolvesLocal(_ host: String) -> Bool {
     return false
 }
 
+/// Serveur et port d'une adresse : un autre service du même appareil n'est pas le serveur IPTV (comme `URL.host` sur PC).
+func novaPlace(_ url: URL?) -> String? {
+    guard let url = url, let host = url.host?.lowercased() else { return nil }
+    return "\(host):\(url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80))"
+}
+
 // MARK: - Élément de la liste
 
 final class NovaDownloadItem: Codable {
@@ -232,7 +238,7 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
     private var refusals: [String: Int] = [:]
     /// données de la reprise en cours, à garder si le serveur la refuse
     private var resumedWith: Data?
-    private var checkedHosts: Set<String> = []
+    private var checkedPlaces: Set<String> = []
     private var lastEmit = Date.distantPast
     private let dir: URL
     private let index: URL
@@ -414,7 +420,7 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
         activeId = x.id
         stopReason = nil
         task = nil
-        checkedHosts = []
+        checkedPlaces = []
         resumedWith = nil
         x.state = "running"; x.error = nil
         changed()
@@ -435,14 +441,14 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
     /// Essai : les 380 premiers octets, en vérifiant chaque redirection, le type annoncé et la signature d'une vidéo.
     private func probe(_ x: NovaDownloadItem, _ url: URL) {
         let id = x.id
-        let home = url.host?.lowercased() ?? ""
+        let home = novaPlace(url) ?? ""
         Task {
             var result: (url: URL, size: Int64)?
             var code = "network"
             do {
                 var req = URLRequest(url: url, timeoutInterval: 30)
                 req.setValue("bytes=0-\(novaSignatureBytes - 1)", forHTTPHeaderField: "Range")
-                let guardian = NovaRedirectGuard(home: home)
+                let guardian = NovaRedirectGuard { $0 == home }
                 let (bytes, response) = try await URLSession.shared.bytes(for: req, delegate: guardian)
                 guard let http = response as? HTTPURLResponse, let final = http.url else { throw URLError(.badServerResponse) }
                 if http.statusCode == 200 || http.statusCode == 206 {
@@ -475,8 +481,8 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
                 guard let r = found else { self.finish(id, code: failure); return }
                 if let err = novaSpaceCheck(size: r.size, done: 0, free: self.free()) { self.finish(id, code: err); return }
                 x.size = r.size
-                self.checkedHosts.insert(r.url.host?.lowercased() ?? "")
-                self.checkedHosts.insert(home)
+                self.checkedPlaces.insert(novaPlace(r.url) ?? "")
+                self.checkedPlaces.insert(home)
                 self.start(self.session.downloadTask(with: URLRequest(url: r.url)), x)
             }
         }
@@ -530,17 +536,17 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
     /// Chaque redirection du téléchargement est vérifiée AVANT d'être suivie : http(s) seulement, jamais le réseau
     /// local (sauf l'adresse déjà vérifiée par l'essai). Refusée : rien n'est gardé.
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        let home = task.originalRequest?.url?.host?.lowercased() ?? ""
-        guard let u = request.url, let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https", let host = u.host?.lowercased() else {
+        let home = novaPlace(task.originalRequest?.url)
+        guard let u = request.url, let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https", let host = u.host?.lowercased(), let place = novaPlace(u) else {
             if stopReason == nil { stopReason = "server" }
             completionHandler(nil)
             return
         }
         // nom résolu hors de la file « q » (DNS bloquant)
         DispatchQueue.global(qos: .utility).async {
-            let ok = host == home || !novaResolvesLocal(host)
+            let ok = place == home || !novaResolvesLocal(host)
             self.q.async {
-                if ok { self.checkedHosts.insert(host) } else if self.stopReason == nil { self.stopReason = "server" }
+                if ok { self.checkedPlaces.insert(place) } else if self.stopReason == nil { self.stopReason = "server" }
                 completionHandler(ok ? request : nil)
             }
         }
@@ -549,9 +555,9 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         guard let id = downloadTask.taskDescription, let x = find(id), activeId == id else { return }
         // redirection suivie par iOS en arrière-plan : la nouvelle adresse est vérifiée aussi
-        if let host = downloadTask.currentRequest?.url?.host?.lowercased(), !checkedHosts.contains(host) {
-            if novaResolvesLocal(host) { stop("server"); return }
-            checkedHosts.insert(host)
+        if let u = downloadTask.currentRequest?.url, let host = u.host?.lowercased(), let place = novaPlace(u), !checkedPlaces.contains(place) {
+            if place != novaPlace(downloadTask.originalRequest?.url) && novaResolvesLocal(host) { stop("server"); return }
+            checkedPlaces.insert(place)
         }
         // page d'erreur du serveur : ce ne sont pas des octets du film
         if novaRefused(downloadTask.response) {
@@ -583,9 +589,9 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
         } else { ok = false }
         // adresse d'où vient vraiment le fichier : celle du départ, ou une redirection déjà vérifiée ; sinon revérifiée
         // ici (téléchargement repris après un redémarrage), et refusée si elle est sur le réseau local
-        let original = downloadTask.originalRequest?.url?.host?.lowercased()
-        if let h = downloadTask.currentRequest?.url?.host?.lowercased() {
-            if h != original && !checkedHosts.contains(h) && novaResolvesLocal(h) { ok = false }
+        let original = novaPlace(downloadTask.originalRequest?.url)
+        if let u = downloadTask.currentRequest?.url, let h = u.host?.lowercased(), let place = novaPlace(u) {
+            if place != original && !checkedPlaces.contains(place) && novaResolvesLocal(h) { ok = false }
         } else { ok = false }
         let size = (try? FileManager.default.attributesOfItem(atPath: location.path)[.size] as? NSNumber)?.int64Value ?? 0
         if size > novaDownloadMaxBytes { ok = false }
@@ -626,15 +632,16 @@ final class NovaDownloadStore: NSObject, URLSessionDownloadDelegate {
 
 /// Essai d'un téléchargement : chaque redirection est vérifiée (jamais vers le réseau local, sauf le serveur IPTV).
 final class NovaRedirectGuard: NSObject, URLSessionTaskDelegate {
-    let home: String
-    init(home: String) { self.home = home }
+    /// serveur et port permis même à la maison (serveur IPTV du profil)
+    let allowed: (String) -> Bool
+    init(allowed: @escaping (String) -> Bool) { self.allowed = allowed }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        guard let u = request.url, let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https", let host = u.host?.lowercased() else {
+        guard let u = request.url, let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https", let host = u.host?.lowercased(), let place = novaPlace(u) else {
             completionHandler(nil); return
         }
         DispatchQueue.global(qos: .utility).async {
-            completionHandler(host == self.home || !novaResolvesLocal(host) ? request : nil)
+            completionHandler(self.allowed(place) || !novaResolvesLocal(host) ? request : nil)
         }
     }
 }
@@ -667,24 +674,20 @@ final class NovaApiGuard: URLProtocol {
 
     /// Un serveur IPTV d'un profil, donné par l'interface (jamais déduit d'une adresse demandée).
     static func allow(_ server: String) {
-        guard let url = URL(string: server), let k = key(url) else { return }
+        guard let url = URL(string: server), let place = novaPlace(url) else { return }
         lock.lock()
         defer { lock.unlock() }
-        servers.insert(k)
+        servers.insert(place)
     }
 
-    /// nom et port : un autre service du même appareil n'est pas le serveur IPTV
-    private static func key(_ url: URL) -> String? {
-        guard let host = url.host?.lowercased() else { return nil }
-        return "\(host):\(url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80))"
-    }
-
-    private static func isTrusted(_ url: URL) -> Bool {
-        guard let k = key(url) else { return false }
+    private static func isTrusted(_ place: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return servers.contains(k)
+        return servers.contains(place)
     }
+
+    /// chaque étape d'une redirection suit la même règle que la première adresse
+    private static let redirects = NovaRedirectGuard { NovaApiGuard.isTrusted($0) }
 
     /// Recherche du nom (bloquante) hors des fils de Swift.
     private static func resolvesLocal(_ host: String) async -> Bool {
@@ -695,15 +698,15 @@ final class NovaApiGuard: URLProtocol {
 
     override func startLoading() {
         let request = self.request
-        guard let url = request.url, let host = url.host?.lowercased() else {
+        guard let url = request.url, let host = url.host?.lowercased(), let place = novaPlace(url) else {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL))
             return
         }
-        let trusted = NovaApiGuard.isTrusted(url)
+        let trusted = NovaApiGuard.isTrusted(place)
         job = Task { [weak self] in
             do {
                 if !trusted, await NovaApiGuard.resolvesLocal(host) { throw URLError(.cannotConnectToHost) }
-                let (data, response) = try await NovaApiGuard.session.data(for: request, delegate: NovaRedirectGuard(home: host))
+                let (data, response) = try await NovaApiGuard.session.data(for: request, delegate: NovaApiGuard.redirects)
                 guard let self = self, !Task.isCancelled else { return }
                 // redirection refusée : iOS rend la réponse 3xx elle-même, que l'interface traite comme une erreur
                 self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
