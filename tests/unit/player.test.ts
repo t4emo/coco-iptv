@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { freshRequire, installFakeMpv, type Emitted, type FakeProc, type FakeSocket, type MpvWorld } from './fakeMpv'
 
 interface PlayOpts {
+  wid?: unknown; screens?: unknown
   url: string; title?: string; startAt?: number; key?: string; sid?: string; volume?: number; auto?: boolean
   prefs?: { engine?: string; slang?: string; alang?: string; subScale?: number; autoNext?: boolean }
   ui?: { subtitle?: string; live?: boolean; hasNext?: boolean }
 }
 interface Player {
-  play(o: PlayOpts, emit: (event: string, data: Record<string, unknown>) => void): { engine: string; skipped?: boolean }
+  play(o: PlayOpts, emit: (event: string, data: Record<string, unknown>) => void): { engine: string; skipped?: boolean; embedded?: boolean }
   stop(now?: boolean): void
   hasFontsDir(versionText: string): boolean
 }
@@ -59,7 +60,7 @@ describe('PC : lancement de mpv', () => {
 
   it('arguments verrouillés, mpv reste ouvert (--idle=yes), interface Coco IPTV chargée', () => {
     const r = player.play(ep(1, { startAt: 125.7, volume: 140 }), emit)
-    expect(r).toEqual({ engine: 'mpv' })
+    expect(r).toEqual({ engine: 'mpv', embedded: false })
     expect(world.procs).toHaveLength(1)
     const p = world.procs[0]
     expect(p.cmd).toBe('mpv')
@@ -196,6 +197,85 @@ describe('PC : plusieurs écrans', () => {
   })
 })
 
+describe('PC : vidéo dans la fenêtre de Coco IPTV', () => {
+  beforeEach(() => load('linux'))
+  const screens = { list: [{ x: 0, y: 0, width: 2560, height: 1440 }, { x: -1920, y: 174, width: 1920, height: 1080 }], current: 1 }
+  const inside = (extra: Partial<PlayOpts> = {}) => ({ ...ep(1), screens, wid: '81264', ...extra }) as PlayOpts
+
+  it('mpv dessine dans la fenêtre donnée : pas de plein écran ni de position à lui', () => {
+    const r = player.play(inside(), emit)
+    expect(r).toEqual({ engine: 'mpv', embedded: true })
+    const p = world.procs[0]
+    expect(argOf(p, 'wid')).toBe('81264')
+    expect(p.args).not.toContain('--fs')
+    expect(argOf(p, 'geometry')).toBeUndefined()
+    expect(p.args).toContain('--script-opts-append=nova-embed=yes')
+    // le bouton « écran » reste là : c'est l'application qui déplace sa fenêtre
+    expect(p.args).toContain('--script-opts-append=nova-screens=0:0:2560:1440;-1920:174:1920:1080')
+  })
+
+  it('sans fenêtre, ou avec autre chose qu\u2019un nombre : fenêtre à part, comme avant', () => {
+    for (const bad of [undefined, '', '0', '12a', '--fs', '1;rm', '1'.repeat(21), 42.5]) {
+      const r = player.play({ ...inside(), wid: bad } as PlayOpts, emit)
+      const p = world.procs.at(-1)!
+      expect(r.embedded).toBe(false)
+      expect(argOf(p, 'wid')).toBeUndefined()
+      expect(p.args).toContain('--fs')
+      expect(p.args.join(' ')).not.toContain('nova-embed')
+      player.stop(true)
+    }
+  })
+
+  it('plein écran et changement d\u2019écran demandés par le lecteur : transmis à l\u2019application', () => {
+    const { sock } = start(inside())
+    sock.feed({ event: 'client-message', args: ['nova-fullscreen'] })
+    sock.feed({ event: 'client-message', args: ['nova-screen'] })
+    expect(emitted.map((e) => e.event)).toEqual(['player:fullscreen', 'player:screen'])
+  })
+
+  it('dans une fenêtre à part, ces messages ne font rien', () => {
+    const { sock } = start(ep(1))
+    sock.feed({ event: 'client-message', args: ['nova-fullscreen'] })
+    expect(emitted).toEqual([])
+  })
+
+  it('fermé : l\u2019application le sait une seule fois (et pas si un autre lecteur prend sa place dans la fenêtre)', () => {
+    const { proc } = start(inside())
+    proc.exit(0)
+    proc.emit('exit', 0)
+    expect(events('player:closed')).toHaveLength(1)
+    emitted = []
+    const a = start(inside({ sid: 'a' }))
+    player.play(inside({ sid: 'b' }), emit) // nouveau film : le premier lecteur est fermé
+    a.proc.exit(0)
+    expect(events('player:closed')).toHaveLength(0)
+  })
+
+  it('touches de la fenêtre transmises au lecteur, rien d\u2019autre', () => {
+    const p = player as Player & { key(k: string): boolean; mpvKey(k: string): string | null }
+    expect(p.key(' ')).toBe(false) // aucun lecteur
+    const { sock } = start(inside())
+    sock.written = []
+    for (const k of [' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape', 'Enter', 'F', 'm']) expect(p.key(k)).toBe(true)
+    for (const k of ['Tab', 'F5', 'é', 'ab', '"', 'Control']) expect(p.key(k)).toBe(false)
+    expect(sock.commands()).toEqual(['SPACE', 'LEFT', 'RIGHT', 'UP', 'DOWN', 'ESC', 'ENTER', 'f', 'm'].map((k) => ['keypress', k]))
+  })
+
+  it('lecteur dans une fenêtre à part : les touches ne lui sont pas envoyées par l\u2019application', () => {
+    const p = player as Player & { key(k: string): boolean }
+    start(ep(1))
+    expect(p.key(' ')).toBe(false)
+  })
+
+  it('l\u2019interface du lecteur demande le plein écran à l\u2019application quand elle est dans sa fenêtre', () => {
+    const lua = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../electron/mpv/nova-osc.lua'), 'utf8') as string
+    expect(lua).toMatch(/if opts\.embed == 'yes' then mp\.commandv\('script-message', 'nova-fullscreen'\) else mp\.command\('cycle fullscreen'\) end/)
+    expect(lua).toMatch(/if opts\.embed == 'yes' then\s+flash\(.*\n\s+mp\.commandv\('script-message', 'nova-screen'\)\s+return/)
+    // plus aucun plein écran direct de mpv en dehors de ce choix
+    expect(lua.match(/cycle fullscreen/g)).toHaveLength(1)
+  })
+})
+
 describe('PC : messages de mpv lus ligne par ligne', () => {
   beforeEach(() => load('linux'))
 
@@ -269,7 +349,7 @@ describe('PC : « Épisode suivant » dans le même mpv', () => {
 
     sock.written = []
     const r = player.play(ep(2, { startAt: 42, title: 'Ép\n2 $HOME' }), emit)
-    expect(r).toEqual({ engine: 'mpv' })
+    expect(r).toEqual({ engine: 'mpv', embedded: false })
     expect(world.procs).toHaveLength(1) // pas de second mpv
     expect(world.sockets).toHaveLength(1)
     expect(sock.commands()).toEqual([

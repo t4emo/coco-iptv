@@ -21,7 +21,12 @@ async function login(page: Page, password = 'demo') {
   await page.getByRole('button', { name: /Se connecter/ }).click()
 }
 
-const nav = (page: Page, label: string) => page.locator('.sidebar .nav-item', { hasText: label }).click()
+// la souris quitte ensuite le menu : resté survolé, il s'ouvre et cache le début de la page (selon la vitesse de l'ordinateur)
+const nav = async (page: Page, label: string) => {
+  await page.locator('.sidebar .nav-item', { hasText: label }).click()
+  const v = page.viewportSize()
+  await page.mouse.move((v?.width ?? 1280) - 20, (v?.height ?? 800) / 2)
+}
 
 test('mauvais mot de passe : message clair', async ({ page }) => {
   await login(page, 'wrong')

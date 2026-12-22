@@ -4,12 +4,13 @@
 -- suivant démarre) ; barre de progression dessous.
 -- Ce script est livré avec l'application (aucun script n'est chargé depuis le flux).
 -- Options (--script-opts-append) : nova-subtitle=…, nova-live=yes|no, nova-next=yes|no, nova-autonext=yes|no,
--- nova-lang=fr|en (langue de l'interface), nova-screens=x:y:l:h;… (écrans, pixels réels), nova-screen=n (écran de départ)
+-- nova-lang=fr|en (langue de l'interface), nova-screens=x:y:l:h;… (écrans, pixels réels), nova-screen=n (écran de départ),
+-- nova-embed=yes|no (vidéo dans la fenêtre de Coco IPTV : plein écran et changement d'écran faits par l'application)
 
 local options = require 'mp.options'
 local render
 
-local opts = { subtitle = '', live = 'no', next = 'no', autonext = 'yes', lang = 'fr', screens = '', screen = '1' }
+local opts = { subtitle = '', live = 'no', next = 'no', autonext = 'yes', lang = 'fr', screens = '', screen = '1', embed = 'no' }
 -- relues quand l'application envoie l'épisode suivant dans ce même lecteur
 options.read_options(opts, 'nova', function() if render then render() end end)
 
@@ -325,6 +326,11 @@ local function screens()
   return list
 end
 
+-- plein écran : dans la fenêtre de Coco IPTV, c'est l'application qui le fait (mpv n'a pas de fenêtre à lui)
+local function toggle_fullscreen()
+  if opts.embed == 'yes' then mp.commandv('script-message', 'nova-fullscreen') else mp.command('cycle fullscreen') end
+end
+
 -- passe le lecteur sur l'écran suivant : on sort du plein écran, la fenêtre est posée au milieu de l'autre
 -- écran (--geometry), puis on repasse en plein écran, qui se fait sur l'écran de la fenêtre
 local function next_screen()
@@ -333,6 +339,11 @@ local function next_screen()
   local from = list[clamp(S.screen or tonumber(opts.screen) or 1, 1, #list)]
   S.screen = (S.screen or tonumber(opts.screen) or 1) % #list + 1
   local b = list[S.screen]
+  if opts.embed == 'yes' then
+    flash(string.format(L('screen'), S.screen))
+    mp.commandv('script-message', 'nova-screen')
+    return
+  end
   local fs = mp.get_property_bool('fullscreen')
   -- pendant la lecture, mpv place la fenêtre par rapport à l'écran où elle se trouve (pas au bureau entier)
   local geometry = string.format('%dx%d+%d+%d', r(b.w / 2), r(b.h / 2), b.x - from.x + r(b.w / 4), b.y - from.y + r(b.h / 4))
@@ -850,7 +861,7 @@ end, { complex = true })
 -- Sur l'image elle-même, le double clic garde son effet habituel.
 mp.add_forced_key_binding('MBTN_LEFT_DBL', 'nova-dblclick', function()
   if hit_at(S.mx, S.my) then return end
-  mp.command('cycle fullscreen')
+  toggle_fullscreen()
 end)
 
 -- ------------------------------------------------------------------ clavier
@@ -892,7 +903,7 @@ key('WHEEL_DOWN', function() if not wheel(1) then volume(-5) end end, true)
 key('m', function() mp.command('cycle mute'); flash(mp.get_property_bool('mute') and L('muted') or L('unmuted')) end)
 key('s', function() cycle_track('sub', 'sid') end)
 key('a', function() cycle_track('audio', 'aid') end)
-key('f', function() mp.command('cycle fullscreen') end)
+key('f', toggle_fullscreen)
 key('n', go_next)
 key('e', next_screen)
 key('ESC', function() if S.menu then S.menu = false else mp.command('quit') end end)

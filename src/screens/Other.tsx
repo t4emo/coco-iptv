@@ -391,6 +391,7 @@ export function SettingsScreen() {
             <p className="muted small">{api.platform === 'win32' ? t('settings.mpvMissingWin') : tr('settings.mpvInstall', { cmd: <code>sudo apt install mpv</code> })}</p>
           )}
           <Toggle label={t('settings.autoNext')} value={settings.autoNext} onChange={(v) => setSettings({ autoNext: v })} />
+          {api.platform === 'win32' && settings.engine === 'mpv' && <Toggle label={t('settings.inWindow')} value={settings.inWindow} onChange={(v) => setSettings({ inWindow: v })} />}
         </section>
         )}
 

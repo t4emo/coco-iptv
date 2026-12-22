@@ -90,6 +90,11 @@ const lang = (v) => (/^[a-z,]{0,40}$/i.test(v || '') ? v : '')
 const scaleOf = (o) => Math.min(2, Math.max(0.5, Number(o.prefs?.subScale) || 1))
 // langue de l'interface pour cette lecture (messages et commandes de mpv)
 const langOf = (o) => i18n.valid(o.ui?.lang) || i18n.getLang()
+// fenêtre de Coco IPTV où mpv dessine la vidéo (--wid) : un nombre, rien d'autre
+const windowIdOf = (v) => (/^[1-9]\d{0,19}$/.test(String(v ?? '')) ? String(v) : null)
+// touches de la fenêtre Coco IPTV transmises au lecteur qu'elle contient (noms de touches de mpv)
+const MPV_KEYS = { ' ': 'SPACE', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', ArrowUp: 'UP', ArrowDown: 'DOWN', Escape: 'ESC', Enter: 'ENTER' }
+const mpvKey = (k) => MPV_KEYS[k] || (/^[a-z]$/i.test(String(k)) ? String(k).toLowerCase() : null)
 const volumeOf = (o) => { const v = Number(o.volume); return Number.isFinite(v) ? Math.min(100, Math.max(0, Math.round(v))) : 100 }
 
 /** Dossier privé pour le tube de commande : un chemin de socket Unix ne peut pas dépasser ~108 caractères. */
@@ -138,7 +143,7 @@ function play(o, emit) {
   // épisode suivant : envoyé dans le lecteur resté ouvert, sans repasser par l'application
   if (engine === 'mpv' && host?.alive && host.waiting) {
     host.adopt(o, emit)
-    return { engine }
+    return { engine, embedded: !!host.embed }
   }
   // enchaînement automatique alors que le lecteur a été fermé entre-temps (Échap, fenêtre fermée) :
   // l'utilisateur a arrêté, on ne rouvre pas de lecteur
@@ -157,15 +162,19 @@ function play(o, emit) {
     const ipc = isWin ? `\\\\.\\pipe\\nova-mpv-${tag}` : path.join(dir, 'mpv.sock')
     const scale = scaleOf(o)
     const screens = screensOf(o)
+    // dans la fenêtre de Coco IPTV (réglage par défaut) : pas de fenêtre à part dans la barre des tâches,
+    // le plein écran et le changement d'écran sont faits par l'application
+    const wid = windowIdOf(o.wid)
     const args = [
       // verrouillage : aucune config, aucun script ni outil externe chargé depuis le flux
       '--no-config', '--load-scripts=no', '--ytdl=no', '--load-unsafe-playlists=no', '--sub-auto=no', '--audio-file-auto=no',
       // affichage ; la fenêtre reste ouverte en fin d'épisode pour enchaîner le suivant (la vidéo elle-même
       // est envoyée par le tube de commande, voir plus bas)
-      '--fs', '--force-window=immediate', '--keep-open=no', '--idle=yes', '--cursor-autohide=1500',
+      '--force-window=immediate', '--keep-open=no', '--idle=yes', '--cursor-autohide=1500',
+      ...(wid ? [`--wid=${wid}`, '--script-opts-append=nova-embed=yes'] : ['--fs']),
       // sur l'écran où se trouve Coco IPTV (et non toujours l'écran principal) ; le bouton « écran » de
       // nova-osc.lua passe aux autres
-      ...(screens ? [`--geometry=${geometryOf(screens.list[screens.current])}`,
+      ...(screens ? [...(wid ? [] : [`--geometry=${geometryOf(screens.list[screens.current])}`]),
         `--script-opts-append=nova-screens=${screensOpt(screens)}`, `--script-opts-append=nova-screen=${screens.current + 1}`] : []),
       // nos propres commandes à la place de celles de mpv
       '--osc=no', '--osd-bar=no', '--osd-on-seek=no', `--script=${path.join(ASSETS, 'nova-osc.lua')}`,
@@ -189,9 +198,10 @@ function play(o, emit) {
 
     const proc = spawn(mpv, args, { stdio: 'ignore', windowsHide: false })
     procs.add(proc)
-    const h = { proc, socket: null, alive: true, waiting: false, quitting: false, connected: false, timer: null, session: null }
+    const h = { proc, socket: null, alive: true, waiting: false, quitting: false, connected: false, timer: null, session: null, embed: !!wid }
     host = h
     const send = (command) => { try { h.socket?.write(JSON.stringify({ command }) + '\n') } catch {} }
+    h.send = send
     // fermeture demandée : plus aucun épisode ne peut être envoyé à ce lecteur
     const quit = (now = false) => {
       h.waiting = false
@@ -285,6 +295,11 @@ function play(o, emit) {
             if (s && !s.ended && msg.name === 'duration') s.dur = msg.data
             if (msg.name === 'volume') s?.emit('player:volume', { volume: msg.data })
           }
+          // dans la fenêtre de Coco IPTV : plein écran et changement d'écran demandés à l'application
+          if (h.embed && msg.event === 'client-message' && (msg.args?.[0] === 'nova-fullscreen' || msg.args?.[0] === 'nova-screen')) {
+            s?.emit(msg.args[0] === 'nova-fullscreen' ? 'player:fullscreen' : 'player:screen', {})
+            continue
+          }
           if (!s || s.ended) continue
           // longue pause : le serveur a souvent coupé la connexion ; la vidéo est rouverte au même endroit à la reprise
           // (comme sur Android et iPad) plutôt que de lire la réserve puis de se reconnecter en route
@@ -353,6 +368,8 @@ function play(o, emit) {
       try { h.socket?.destroy() } catch {}
       if (host === h) host = null
       if (dir) fs.rm(dir, { recursive: true, force: true }, () => {})
+      // lecteur de la fenêtre Coco IPTV fermé, sans autre lecteur ouvert dedans : l'application reprend la main
+      if (h.embed && !h.closed && !host?.embed) { h.closed = true; h.session?.emit('player:closed', {}) }
     }
     proc.on('error', (e) => { cleanup(); h.session?.finish({ error: i18n.t('mpvLaunchFailed', [e.message], h.session.lang), exit: { position: null, duration: null, eof: false } }) })
     proc.on('exit', (code) => {
@@ -395,7 +412,15 @@ function play(o, emit) {
     proc.on('error', (e) => { done(); emit('player:error', { sid: session.sid, key: session.key, message: i18n.t('vlcLaunchFailed', [e.message], langOf(o)) }); finish({ position: null, duration: null, eof: false }) })
     proc.on('exit', () => { done(); finish({ position: null, duration: null, eof: false }) })
   }
-  return { engine }
+  return engine === 'mpv' ? { engine, embedded: !!host?.embed } : { engine }
 }
 
-module.exports = { detect, play, stop, hasFontsDir }
+/** touche appuyée dans la fenêtre de Coco IPTV pendant que le lecteur y est : envoyée à mpv */
+function key(name) {
+  const k = mpvKey(name)
+  if (!k || !host?.alive || !host.embed || !host.socket) return false
+  host.send(['keypress', k])
+  return true
+}
+
+module.exports = { detect, play, stop, key, hasFontsDir, mpvKey, windowIdOf }

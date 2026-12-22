@@ -15,7 +15,7 @@ import { t as tx, uiLanguage, type TKey } from './i18n'
 import type { Account, Catalog, Category, Episode, LiveStream, Progress, Route, SeriesItem, Settings, UserInfo } from '../types'
 
 // audio dans la langue de l'appareil, aucun sous-titre au départ (sur toutes les plateformes)
-export const DEFAULT_SETTINGS: Settings = { engine: 'mpv', iosEngine: 'auto', iosSubs: NO_SUBS, slang: NO_SUBS, alang: deviceLanguage(), subScale: 1, autoNext: true, hideAdult: true, syncUrl: '', syncKey: '' }
+export const DEFAULT_SETTINGS: Settings = { engine: 'mpv', iosEngine: 'auto', iosSubs: NO_SUBS, slang: NO_SUBS, alang: deviceLanguage(), subScale: 1, autoNext: true, inWindow: true, hideAdult: true, syncUrl: '', syncKey: '' }
 // ancien réglage par défaut (avant la version 0.10.10) : remplacé par la langue de l'appareil, sans sous-titres
 const OLD_DEFAULT_LANG = 'fr,fre,fra,en,eng'
 
@@ -444,8 +444,8 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
       savedMetas.current = Object.fromEntries([...Object.entries(savedMetas.current).slice(-9), [sid, meta]])
       void api.store.set(metasKey, savedMetas.current)
     }
-    const { engine, iosEngine, iosSubs, slang, alang, subScale, autoNext } = settingsRef.current
-    req.prefs = { engine, iosEngine, iosSubs, slang, alang, subScale, autoNext }
+    const { engine, iosEngine, iosSubs, slang, alang, subScale, autoNext, inWindow } = settingsRef.current
+    req.prefs = { engine, iosEngine, iosSubs, slang, alang, subScale, autoNext, inWindow }
     const session: Session = { sid, key: req.key, target: t, meta, prev }
     sessions.current.set(sid, session)
     current.current = session
