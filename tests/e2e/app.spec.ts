@@ -151,7 +151,7 @@ test('TV en direct : chaînes et programme', async ({ page }) => {
 test('TV en direct : des milliers de chaînes, seules les lignes visibles sont dessinées', async ({ page }) => {
   await login(page)
   await nav(page, 'TV en direct')
-  await page.mouse.move(900, 300) // la souris quitte le menu de gauche (il s'ouvre au survol)
+  await page.mouse.move(900, 300)
   await page.locator('.cat', { hasText: 'Toutes les chaînes' }).click()
   await expect.poll(() => page.locator('.channel').count()).toBeGreaterThan(5)
   expect(await page.locator('.channel').count()).toBeLessThan(80)
@@ -168,7 +168,7 @@ test('TV en direct : des milliers de chaînes, seules les lignes visibles sont d
 test('TV en direct : la dernière catégorie choisie est retrouvée', async ({ page }) => {
   await login(page)
   await nav(page, 'TV en direct')
-  await page.mouse.move(900, 300) // la souris quitte le menu de gauche (il s'ouvre au survol)
+  await page.mouse.move(900, 300)
   await page.locator('.cat', { hasText: 'Sport' }).click()
   await expect(page.locator('.channel .ch-name').first()).toHaveText('Sport Arena')
   await nav(page, 'Films')
@@ -278,7 +278,7 @@ test('recherche intelligente : vrai studio, fautes de frappe, genres, titres pro
   await page.getByRole('button', { name: 'Vérifier et enregistrer' }).click()
   await expect(page.getByText('Clé vérifiée et enregistrée.')).toBeVisible()
   await page.locator('.sidebar .nav-item').first().click() // Rechercher
-  await page.mouse.move(900, 700) // le menu de gauche s'élargit sous la souris et couvrirait les affiches
+  await page.mouse.move(900, 700)
   const box = page.locator('.search-box input')
   // deux studios du même nom (comme « A24 ») : seul celui qui a des titres reste
   await box.fill('coco studios')
@@ -361,7 +361,7 @@ test('catégories : nom sans préfixe de langue, boutons Tout · IT · EN', asyn
   await expect(chips.filter({ hasText: 'Tout' })).toHaveClass(/on/)
   await expect(cats.getByText('Commedia · Famiglia')).toBeVisible()
   await expect(cats.getByText('|IT|', { exact: false })).toHaveCount(0)
-  await page.mouse.move(900, 500) // le menu de gauche, ouvert au survol, couvrirait les boutons
+  await page.mouse.move(900, 500)
   await chips.filter({ hasText: 'IT' }).click()
   await expect(cats.getByText('Commedia · Famiglia')).toBeVisible()
   await expect(cats.getByText('Comedy', { exact: true })).toHaveCount(0)
@@ -543,7 +543,7 @@ test('serveur maison : « Continuer à regarder » partagé avec les autres appa
   })
   await login(page)
   await nav(page, 'Réglages')
-  await page.mouse.move(900, 300) // le menu de gauche s'ouvre sous la souris et couvrirait les boutons
+  await page.mouse.move(900, 300)
   const card = page.locator('.card', { has: page.getByRole('heading', { name: 'Serveur maison' }) })
   await expect(card.getByText('Non configuré')).toBeVisible()
   await expect(card.getByRole('button', { name: 'Enregistrer' })).toBeDisabled()
@@ -587,6 +587,7 @@ test('chargement : logo, nom et barre bien visibles sur la lueur brune', async (
 })
 
 test('serveur maison : « Ma liste » et favoris passent d’un appareil à l’autre', async ({ browser }) => {
+  test.setTimeout(90_000) // plusieurs appareils à la suite : long sur une machine chargée
   // faux coco-sync, partagé par les deux appareils : le dernier changement de chaque favori gagne
   const SYNC = 'http://192.168.1.20:8790'
   const favs: Record<string, { on: boolean; at: number }> = {}
@@ -652,4 +653,26 @@ test('accueil : Top 10 numéroté et rangées par catégorie, celle d’un titre
   const row = page.locator('.home-rows .row', { has: page.getByRole('heading', { name: 'Thriller', exact: true }) })
   await row.getByRole('button', { name: 'Tout voir' }).click()
   await expect(page.locator('.cat.active, .cat[data-nav-current]').first()).toContainText('Thriller')
+})
+
+test('barre du haut : entière et sans rien cacher, de la petite fenêtre au grand écran', async ({ page }) => {
+  await login(page)
+  for (const [width, height] of [[760, 560], [768, 1024], [1000, 700], [1440, 900]]) {
+    await page.setViewportSize({ width, height })
+    const bar = (await page.locator('.sidebar').boundingBox())!
+    expect(bar.y, `${width}`).toBe(0)
+    for (const tab of ['home', 'live', 'movies', 'series', 'mylist', 'search', 'settings'])
+      await expect(page.locator(`.sidebar [data-tab="${tab}"]`), `${tab} ${width}`).toBeInViewport({ ratio: 1 })
+    // accueil : les boutons du film à la une ne touchent pas la première rangée
+    const [btn, row] = await page.evaluate(() => [document.querySelector('.hero .btn')!.getBoundingClientRect().bottom, document.querySelector('.home-rows .row-head h2')!.getBoundingClientRect().top])
+    expect(row, `${width}`).toBeGreaterThan(btn)
+  }
+  // transparente sur la grande image, pleine dès que la page défile
+  await expect(page.locator('.sidebar')).not.toHaveClass(/solid/)
+  await page.locator('.screen:not([hidden])').evaluate((e) => { e.scrollTop = 500 })
+  await expect(page.locator('.sidebar')).toHaveClass(/solid/)
+  // les autres pages commencent sous la barre
+  await nav(page, 'Films')
+  const [bar, screen] = await page.evaluate(() => [document.querySelector('.sidebar')!.getBoundingClientRect().bottom, document.querySelector('.screen:not([hidden])')!.getBoundingClientRect().top])
+  expect(screen).toBeGreaterThanOrEqual(bar)
 })

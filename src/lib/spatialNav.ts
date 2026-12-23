@@ -32,7 +32,7 @@ function visible(el: HTMLElement) {
   return shown(el.getBoundingClientRect())
 }
 
-/** Où chercher : le menu de gauche et l'écran affiché (pas les écrans gardés en mémoire, cachés). */
+/** Où chercher : la barre du haut et l'écran affiché (pas les écrans gardés en mémoire, cachés). */
 function scopes(): HTMLElement[] {
   // clavier à l'écran ouvert : les flèches restent sur ses touches
   const kb = document.querySelector<HTMLElement>('.tv-keyboard')
@@ -109,6 +109,30 @@ function disabledStart(): HTMLElement | null {
   return el?.isConnected && !el.matches(FOCUSABLE) && visible(el) ? el : null
 }
 
+/** Rubrique en cours de la barre du haut (pas pendant le clavier, une liste ou une question : on y reste). */
+function barEntry(): HTMLElement | undefined {
+  const bar = scopes().find((s) => s.classList.contains('sidebar'))
+  const el = bar?.querySelector<HTMLElement>('[data-nav-current]') || bar?.querySelector<HTMLElement>('.nav-item')
+  return el && visible(el) ? el : undefined
+}
+
+/** Sélection dans la barre du haut (box TV) : Retour ne concerne plus la page (catégories de Films…). */
+export const barFocused = () => !!document.activeElement && inSidebar(document.activeElement)
+
+/** Touche Retour d'une box, sur l'écran principal d'une rubrique : la sélection remonte à la barre du haut.
+ *  Faux si elle y est déjà, ou si on est déjà en haut de l'Accueil : Retour a alors son effet habituel. */
+export function backToBar(home: boolean): boolean {
+  const screen = document.querySelector<HTMLElement>('.screen:not([hidden])')
+  const scrolled = (screen?.scrollTop ?? 0) > 0
+  if (barFocused() || (home && !scrolled)) return false
+  const entry = barEntry()
+  if (!entry) return false
+  // page remontée : en redescendant, on repart du haut
+  if (screen && scrolled) { screen.scrollTop = 0; lastFocus.delete(screen) }
+  entry.focus()
+  return true
+}
+
 export function move(dir: Dir): boolean {
   const lost = nothingFocused()
   const current = lost ? disabledStart() : document.activeElement as HTMLElement | null
@@ -116,13 +140,12 @@ export function move(dir: Dir): boolean {
   if (!current) {
     best = startElement()
   } else {
-    // haut / bas restent du même côté (menu latéral ou contenu) : on entre dans le menu par la gauche
+    // gauche / droite restent du même côté (barre du haut ou contenu). La barre s'atteint par le haut, quand il n'y a
+    // plus rien au-dessus dans la page ; bas en revient, là où on était.
     // une seule mesure par élément, et seulement dans le menu et l'écran affiché : sur une box peu
     // puissante, parcourir toute la page (des milliers d'éléments) à chaque appui se ressent
-    const vertical = dir === 'up' || dir === 'down'
     const side = inSidebar(current)
-    // TV en direct : gauche depuis une chaîne va droit sur « Filtrer » (au lieu de remonter toute la liste) ;
-    // gauche encore : le menu
+    // TV en direct : gauche depuis une chaîne va droit sur « Filtrer » (au lieu de remonter toute la liste)
     if (dir === 'left' && current.matches('.channel')) {
       const filter = current.closest('.live-list')?.querySelector<HTMLInputElement>('.search-box input')
       if (filter && visible(filter)) best = filter
@@ -134,12 +157,13 @@ export function move(dir: Dir): boolean {
       const poster = [...(main?.querySelectorAll<HTMLElement>('.poster') ?? [])].find((p) => { const r = p.getBoundingClientRect(); return shown(r) && r.top >= top })
       if (poster) best = poster
     }
+    if (side && dir === 'down') best = startElement()
     const from = current.getBoundingClientRect()
     let min = best ? -Infinity : Infinity
     for (const scope of best ? [] : scopes()) {
-      if (vertical && scope.classList.contains('sidebar') !== side) continue
+      if (scope.classList.contains('sidebar') !== side) continue
       for (const el of scope.querySelectorAll<HTMLElement>(FOCUSABLE)) {
-        if (el === current || (vertical && inSidebar(el) !== side)) continue
+        if (el === current) continue
         const r = el.getBoundingClientRect()
         if (!shown(r)) continue
         const s = score(from, r, dir)
@@ -147,6 +171,7 @@ export function move(dir: Dir): boolean {
       }
     }
   }
+  if (!best && dir === 'up' && current && !inSidebar(current)) best = barEntry()
   // rien dans cette direction depuis un bouton désactivé : la sélection revient quand même à l'écran
   if (!best && lost) best = startElement()
   // en entrant dans une liste (chaînes…), on arrive sur son élément en cours plutôt que sur le plus proche
@@ -187,8 +212,10 @@ export function reveal(el: HTMLElement) {
     const box = scroller(el, axis)
     if (!box) continue
     const r = el.getBoundingClientRect(), b = box.getBoundingClientRect()
+    // accueil et fiches : la page passe sous la barre du haut, la sélection doit rester en dessous
+    const under = axis === 'y' && box.matches('.screen.full') ? document.querySelector('.sidebar')?.clientHeight ?? 0 : 0
     const [start, end, size, room] = axis === 'y'
-      ? [r.top - b.top, b.bottom - r.bottom, b.height - r.height, MARGIN_Y]
+      ? [r.top - b.top - under, b.bottom - r.bottom, b.height - under - r.height, MARGIN_Y]
       : [r.left - b.left, b.right - r.right, b.width - r.width, MARGIN_X]
     const m = Math.min(room, Math.max(0, size / 2))
     const shift = start < m ? start - m : end < m ? m - end : 0

@@ -104,7 +104,8 @@ function createWindow() {
     title: 'Coco IPTV',
     show: false,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#07070c', symbolColor: '#c9c9d6', height: 38 },
+    // boutons de la fenêtre posés sur la barre du haut, sans bloc de couleur derrière
+    titleBarOverlay: { color: '#00000000', symbolColor: '#c9c9d6', height: 38 },
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

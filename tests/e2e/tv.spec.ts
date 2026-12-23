@@ -27,11 +27,11 @@ async function goTo(page: Page, key: string, match: (f: Awaited<ReturnType<typeo
   expect(match(await focused(page)), `sélection introuvable avec ${key}`).toBe(true)
 }
 
-/** Menu de gauche : on y entre par la gauche, puis on monte ou on descend jusqu'à l'entrée voulue. */
+/** Barre du haut : on y entre par la flèche du haut, puis on va à gauche ou à droite jusqu'à l'entrée voulue. */
 async function menu(page: Page, label: string) {
-  await goTo(page, 'ArrowLeft', (f) => f.cls.includes('nav-item'), 20)
-  for (let i = 0; i < 8 && (await focused(page)).text !== label; i++) await page.keyboard.press('ArrowUp')
-  await goTo(page, 'ArrowDown', (f) => f.text === label)
+  await goTo(page, 'ArrowUp', (f) => f.cls.includes('nav-item'), 40)
+  for (let i = 0; i < 8 && (await focused(page)).text !== label; i++) await page.keyboard.press('ArrowLeft')
+  await goTo(page, 'ArrowRight', (f) => f.text === label)
   await page.keyboard.press('Enter')
 }
 
@@ -108,13 +108,22 @@ test('clavier de la box : majuscules et Valider', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Adresse du serveur' })).toHaveValue('Q')
 })
 
-test('accueil : un bouton est sélectionné d’office, le menu s’atteint par la gauche', async ({ page }) => {
+test('accueil : un bouton est sélectionné d’office, la barre du haut s’atteint par la flèche du haut', async ({ page }) => {
   await login(page)
   await expect.poll(async () => (await focused(page)).tag).toBe('BUTTON')
   // on entre dans le menu sur la rubrique en cours (comme sur Android TV), pas sur l'entrée à la même hauteur
-  await goTo(page, 'ArrowLeft', (f) => f.cls.includes('nav-item'), 20)
+  await expect.poll(async () => (await focused(page)).text).toBe('Lecture')
+  const start = 'Lecture'
+  await page.keyboard.press('ArrowUp')
   expect((await focused(page)).text).toBe('Accueil')
-  // haut / bas restent dans le menu
+  // gauche / droite restent dans la barre ; bas : on revient là où on était
+  await page.keyboard.press('ArrowRight')
+  expect((await focused(page)).text).toBe('TV en direct')
+  await page.keyboard.press('ArrowDown')
+  expect((await focused(page)).text).toBe(start)
+  // gauche au bord de la page : on y reste
+  await page.keyboard.press('ArrowLeft')
+  expect((await focused(page)).text).toBe(start)
   await menu(page, 'TV en direct')
   await expect(page.locator('.channel').first()).toBeVisible()
 })
@@ -199,6 +208,7 @@ test('« Télécharger la saison » : la télécommande répond encore après', 
 const selNum = async (page: Page) => Number((await page.locator('.channel.on .ch-num').textContent()) || 0)
 
 test('TV en direct : page suivante / précédente et chaîne + / − à la télécommande', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 }) // interface compacte de la box (main.tsx)
   await login(page)
   await menu(page, 'TV en direct')
   await expect.poll(async () => (await focused(page)).text).toBe('Regarder')
@@ -263,7 +273,7 @@ test('menu : on y entre sur la rubrique en cours (Films), pas sur l’entrée à
   await menu(page, 'Films')
   await openFirstCategory(page)
   await goTo(page, 'ArrowRight', (f) => f.cls.includes('poster'), 20)
-  await goTo(page, 'ArrowLeft', (f) => f.cls.includes('nav-item'), 30)
+  await goTo(page, 'ArrowUp', (f) => f.cls.includes('nav-item'), 30)
   expect((await focused(page)).text).toBe('Films')
 })
 
@@ -407,12 +417,14 @@ test('bouton loupe de la télécommande : dans TV en direct, droit sur « Filtre
   await expect.poll(async () => (await focused(page)).text).toBe('Regarder')
   await goTo(page, 'ArrowLeft', (f) => /\bchannel\b/.test(f.cls), 20)
   for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown') // loin dans la liste
-  // sans bouton loupe : gauche depuis une chaîne va droit sur « Filtrer », gauche encore sur le menu
+  // sans bouton loupe : gauche depuis une chaîne va droit sur « Filtrer » ; Retour mène à la barre du haut, bas en revient
   await page.keyboard.press('ArrowLeft')
   expect((await focused(page)).tag).toBe('INPUT')
-  await page.keyboard.press('ArrowLeft')
-  expect((await focused(page)).cls).toContain('nav-item')
-  await goTo(page, 'ArrowRight', (f) => /\bchannel\b/.test(f.cls), 5)
+  await page.evaluate(() => window.dispatchEvent(new Event('nova-back')))
+  expect((await focused(page)).text).toBe('TV en direct')
+  await page.keyboard.press('ArrowDown')
+  expect((await focused(page)).tag).toBe('INPUT')
+  await goTo(page, 'ArrowDown', (f) => /\bchannel\b/.test(f.cls), 5)
   await page.evaluate(() => window.dispatchEvent(new Event('nova-search-key')))
   await expect(page.locator('.tv-keyboard')).toBeVisible()
   await page.keyboard.type('sport')
@@ -473,7 +485,7 @@ test('ouverture de l’app sur la box : après « Non merci », plus de question
   await expect(page.locator('.remote-launch')).toHaveCount(0)
 })
 
-test('touche Retour : des affiches aux catégories, puis l\'Accueil, et deux fois pour quitter', async ({ page }) => {
+test('touche Retour : des affiches aux catégories, puis la barre, l\'Accueil, et deux fois pour quitter', async ({ page }) => {
   await login(page)
   await menu(page, 'Films')
   await openFirstCategory(page)
@@ -482,10 +494,36 @@ test('touche Retour : des affiches aux catégories, puis l\'Accueil, et deux foi
   await expect(page.locator('.browse-cats.open')).toBeVisible()
   await expect.poll(async () => (await focused(page)).cls).toContain('cat')
   await back()
+  expect((await focused(page)).text).toBe('Films')
+  await back()
   await expect(page.getByRole('heading', { name: 'Films ajoutés récemment' })).toBeVisible()
   await expect.poll(async () => (await focused(page)).text).toMatch(/^(Lecture|Reprendre)$/)
   await back()
   await expect(page.getByText('Encore Retour pour quitter')).toBeVisible()
+})
+
+test('accueil : Retour depuis une rangée du bas remonte en haut, sur la barre', async ({ page }) => {
+  await login(page)
+  await goTo(page, 'ArrowDown', (f) => f.cls.includes('poster'), 10)
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown')
+  const top = () => page.evaluate(() => document.querySelector('.screen:not([hidden])')!.scrollTop)
+  expect(await top()).toBeGreaterThan(200)
+  await page.evaluate(() => window.dispatchEvent(new Event('nova-back')))
+  expect((await focused(page)).text).toBe('Accueil')
+  expect(await top()).toBe(0)
+  await expect(page.getByText('Encore Retour pour quitter')).toHaveCount(0)
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(async () => (await focused(page)).text).toMatch(/^(Lecture|Reprendre)$/)
+})
+
+test('barre du haut : l’affiche sélectionnée n’est jamais cachée derrière', async ({ page }) => {
+  await login(page)
+  for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowDown')
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('ArrowUp')
+    const r = await page.evaluate(() => ({ top: document.activeElement!.getBoundingClientRect().top, bar: document.querySelector('.sidebar')!.getBoundingClientRect().bottom }))
+    expect(r.top).toBeGreaterThan(r.bar)
+  }
 })
 
 test('touche Retour sur une box lente : la catégorie est sélectionnée même si l\'image suivante arrive avant l\'affichage', async ({ page }) => {
@@ -636,4 +674,14 @@ test('accueil : une chaîne de « Chaînes récentes » se retire à la téléco
   expect((await focused(page)).cls).toContain('resume-remove-tv')
   await page.keyboard.press('Enter')
   await expect(recent).toBeHidden()
+})
+
+test('TV en direct sur une vraie box : les catégories ne sont affichées qu’une fois', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await login(page)
+  await menu(page, 'TV en direct')
+  await expect(page.locator('.live-cats .cat').first()).toBeVisible()
+  await expect(page.locator('.live-list .cat-select')).toBeHidden()
+  // elles s'atteignent par la gauche : chaîne, « Filtrer », catégories
+  await goTo(page, 'ArrowLeft', (f) => /\bcat\b/.test(f.cls), 6)
 })

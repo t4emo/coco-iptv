@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useState } from 'react'
 import { api, errMsg } from './lib/api'
 import { AppProvider, catalogAtKey, loadCatalog, useApp, useStack } from './lib/state'
 import { t, useT } from './lib/i18n'
-import { Sidebar } from './components/Sidebar'
+import { Sidebar, underBar } from './components/Sidebar'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Loading, Login } from './screens/Login'
 import { Home } from './screens/Home'
@@ -91,7 +91,7 @@ function Shell() {
         <ServerBanner />
         {/* les écrans précédents restent montés (cachés) pour garder leur défilement au retour */}
         {stack.map((r, i) => (
-          <div key={`${i}-${r.name}`} className="screen" hidden={i !== stack.length - 1}>
+          <div key={`${i}-${r.name}`} className={underBar(r) ? 'screen full' : 'screen'} hidden={i !== stack.length - 1}>
             <ErrorBoundary onHome={() => root({ name: 'home' })}><Screen route={r} /></ErrorBoundary>
           </div>
         ))}

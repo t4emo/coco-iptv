@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { App as CapApp } from '@capacitor/app'
-import { adultLocked, api, errMsg, isAndroid, type PlayerEvent } from './api'
+import { adultLocked, api, errMsg, isAndroid, isTV, type PlayerEvent } from './api'
 import { uuid } from './uuid'
 import { watchDownloads } from './downloads'
 import { closeTvKeyboard, tvKeyboardOpen } from '../components/TvKeyboard'
 import { tvSelectOpen } from '../components/Select'
-import { searchKey } from './spatialNav'
+import { backToBar, barFocused, searchKey } from './spatialNav'
 import { useHomeSync, type SyncStatus } from './useHomeSync'
 import { remoteLaunchOpen } from './remoteState'
 import { deviceLanguage, normalizeLang, NO_SUBS } from './langs'
@@ -270,7 +270,8 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
   const back = useCallback(() => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s)), [])
   const root = useCallback((r: Route) => setStack([r]), [])
 
-  // Android : le bouton « retour » (téléphone ou télécommande) revient à l'écran précédent ; depuis Films, Séries,
+  // Android : le bouton « retour » (téléphone ou télécommande) revient à l'écran précédent ; sur une box,
+  // il remonte ensuite à la barre du haut ; depuis Films, Séries,
   // TV en direct… il ramène à l'Accueil, et depuis l'Accueil il faut appuyer deux fois pour mettre l'app en arrière-plan
   const depth = useRef(1); depth.current = stack.length
   const rootName = useRef('home'); rootName.current = stack[0].name
@@ -281,7 +282,8 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
       if (tvSelectOpen()) return // … ou la liste déroulante ouverte (Select)
       if (remoteLaunchOpen()) return // … ou la carte « télécommande » de l'ouverture (RemoteLaunch)
       if (depth.current > 1) { back(); return }
-      if (backHook?.()) return
+      if (!(isTV && barFocused()) && backHook?.()) return
+      if (isTV && backToBar(rootName.current === 'home')) return
       if (rootName.current !== 'home') {
         closeTvKeyboard()
         root({ name: 'home' }) // l'Accueil place lui-même la sélection sur le film à la une
