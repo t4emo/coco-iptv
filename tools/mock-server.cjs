@@ -357,6 +357,30 @@ http.createServer((req, res) => {
 let down = false
 let refuse = false
 
+// Faux Wikidata (recherche sans compte) : comprend seulement les deux requêtes de src/lib/wikidata.ts
+const wikiRow = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, { value: String(v) }]))
+const wikiWork = (w, k, n) => wikiRow({ i: `http://www.wikidata.org/entity/Q${w.id}`, k, n, name: w.title || w.name, orig: w.original_title || w.original_name,
+  y: (w.release_date || w.first_air_date).slice(0, 4), [w.media_type === 'movie' ? 'tm' : 'tt']: w.id, aka: w.original_title || w.original_name })
+function wikidata(query, res) {
+  const reply = (bindings) => send(res, 200, { results: { bindings } })
+  const words = /mwapi:srsearch "([^"]*?) haswbstatement:/.exec(query)?.[1]
+  const all = [...movies.filter((m) => !/adulte/i.test(m.title)).map(tmdbMovie), ...series.map(tmdbTv)]
+  if (words !== undefined) {
+    const has = (...names) => names.some((x) => x && words.split(' ').every((w) => fold(x).includes(w)))
+    return reply([
+      ...all.filter((w) => has(w.title, w.name, w.original_title)).slice(0, 20).map((w, n) => wikiWork(w, 't', n)),
+      ...[...people.values()].filter((x) => has(x.name)).slice(0, 6).map((x, n) => wikiRow({ i: `http://www.wikidata.org/entity/Q${x.id}`, k: 'p', n, name: x.name, d: 'artiste de cinéma' })),
+      ...STUDIOS.filter((c) => has(c.name)).map((c, n) => wikiRow({ i: `http://www.wikidata.org/entity/Q${c.id}`, k: 'c', n, name: c.name, d: 'studio de cinéma' })),
+    ])
+  }
+  const id = Number(/BIND\(wd:Q(\d+) AS/.exec(query)?.[1])
+  const self = (x) => wikiRow({ i: `http://www.wikidata.org/entity/Q${id}`, k: 'self', n: 0, name: x.name, d: 'artiste de cinéma' })
+  const person = [...people.values()].find((x) => x.id === id)
+  if (person) return reply([self(person), ...person.cast.map((w, n) => wikiWork(w, 'cast', n - 900)), ...person.crew.map((w, n) => wikiWork(w, 'director', n - 900))])
+  const studio = STUDIOS.find((c) => c.id === id)
+  if (studio) return reply([self(studio), ...all.filter((w) => studioOf(w.title || w.name) === studio).map((w, n) => wikiWork(w, 'work', n - 900))])
+  reply([])
+}
 function handle(url, q, res) {
   const p = url.pathname
   if (p === '/__down' || p === '/__up' || p === '/__refuse') { down = p === '/__down'; refuse = p === '/__refuse'; return send(res, 200, { down, refuse }) }
@@ -373,6 +397,7 @@ function handle(url, q, res) {
     return res.end(svg)
   }
   if (p.startsWith('/3/')) return tmdb(p, q, res)
+  if (p === '/sparql') return wikidata(q.get('query') || '', res)
   if (/^\/(live|movie|series)\//.test(p)) { res.writeHead(302, { Location: STREAM }); return res.end() }
   if (p === '/player_api.php') {
     if (q.get('password') === 'wrong' || refuse) return send(res, 200, { user_info: { auth: 0 } })

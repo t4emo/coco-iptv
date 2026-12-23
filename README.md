@@ -69,11 +69,17 @@ ou collez directement votre lien M3U `get.php?username=…&password=…`.
 - Un bandeau prévient quand le serveur IPTV ne répond plus.
 - Interface en français et en anglais, format téléphone avec onglets en bas.
 
+### Recherche dans toutes les langues, sans compte
+
+Un titre en anglais trouve le film en français (« The Hangover » trouve « Very Bad Trip »), un nom de studio
+ou d'acteur ouvre la liste de ses titres présents dans votre catalogue. Rien à configurer : la recherche passe par
+[Wikidata](https://www.wikidata.org), la base libre de Wikipédia. Wikidata ne reçoit que les mots recherchés.
+
 ### Fiches enrichies avec TMDB (facultatif)
 
 Avec une clé gratuite de [TMDB](https://www.themoviedb.org) (créer un compte, demander une clé d'API
-pour un usage personnel, puis la coller dans **Réglages**), Coco IPTV ajoute les studios et les acteurs
-à la recherche, et enrichit les fiches : fond en haute définition, bande-annonce, distribution avec photos,
+pour un usage personnel, puis la coller dans **Réglages**), Coco IPTV utilise TMDB
+pour la recherche, plus complète, et enrichit les fiches : fond en haute définition, bande-annonce, distribution avec photos,
 saga, titres similaires (uniquement ceux de votre catalogue), affiches manquantes.
 La clé est chiffrée comme le mot de passe. TMDB ne reçoit que les titres et les noms recherchés,
 jamais les informations de votre serveur IPTV.

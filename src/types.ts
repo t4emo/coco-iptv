@@ -178,6 +178,8 @@ export interface TmdbWork {
   year: string
   role: string
   as?: 'cast' | 'director'
+  /** titres dans d'autres langues (Wikidata) */
+  aka?: string[]
 }
 export interface TmdbPersonHit { id: number; name: string; photo: string; department: string; knownFor: string[] }
 export interface TmdbPerson { id: number; name: string; photo: string; department: string; credits: TmdbWork[] }

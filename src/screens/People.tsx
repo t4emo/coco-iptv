@@ -1,6 +1,6 @@
-// Recherche par acteur, réalisateur ou studio (via TMDB), limitée aux titres présents dans le catalogue.
+// Recherche par acteur, réalisateur ou studio (TMDB avec une clé, sinon Wikidata sans compte), limitée aux titres présents dans le catalogue.
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Building2, Clapperboard, KeyRound, UserRound } from 'lucide-react'
+import { ArrowLeft, Building2, Clapperboard, UserRound } from 'lucide-react'
 import { api, errMsg } from '../lib/api'
 import { useApp } from '../lib/state'
 import { matchCatalog } from '../lib/tmdbMatch'
@@ -10,22 +10,8 @@ import { MovieCard, SeriesCard } from './Home'
 import { t, tn, tr, useT, type TKey } from '../lib/i18n'
 import type { TmdbCompany, TmdbCompanyHit, TmdbPerson, TmdbPersonHit, TmdbWork } from '../types'
 
-
-export function TmdbSetup() {
-  const { root } = useApp()
-  useT()
-  return (
-    <div className="empty">
-      <KeyRound size={40} />
-      <h3>{t('people.setupTitle')}</h3>
-      <p>{t('people.setupText')}</p>
-      <button className="btn primary" onClick={() => root({ name: 'settings' })}>{t('people.setupButton')}</button>
-    </div>
-  )
-}
-
 // ---------------------------------------------------------------- résultats de recherche
-/** Acteur ou studio trouvé sur TMDB : ouvre sa page (titres disponibles sur le serveur). */
+/** Acteur ou studio trouvé : ouvre sa page (titres disponibles sur le serveur). */
 export function TmdbHitCard({ hit: h }: { hit: TmdbPersonHit | TmdbCompanyHit }) {
   const { push } = useApp()
   return 'knownFor' in h ? (
@@ -55,7 +41,7 @@ export function PersonScreen({ id, query }: { id?: number; query?: string }) {
   useT()
 
   useEffect(() => {
-    if (!ready) return
+    if (ready === null) return
     let alive = true
     ;(async () => {
       try {
@@ -69,7 +55,6 @@ export function PersonScreen({ id, query }: { id?: number; query?: string }) {
     return () => { alive = false }
   }, [id, query, ready])
 
-  if (ready === false) return <Page><TmdbSetup /></Page>
   if (error) return <Page><Empty icon={<UserRound size={40} />} title={t('common.notFound')} text={error} /></Page>
   if (!person) return <Page><Spinner /></Page>
   return (
@@ -93,13 +78,12 @@ export function CompanyScreen({ id, label }: { id: number; label?: string }) {
   const ready = useTmdbReady()
   useT()
   useEffect(() => {
-    if (!ready) return
+    if (ready === null) return
     let alive = true
     api.tmdb.company(id).then((c) => alive && setCompany(c)).catch((e) => alive && setError(errMsg(e)))
     return () => { alive = false }
   }, [id, ready])
 
-  if (ready === false) return <Page><TmdbSetup /></Page>
   if (error) return <Page><Empty icon={<Building2 size={40} />} title={t('common.notFound')} text={error} /></Page>
   if (!company) return <Page><div className="people-head"><h1>{label}</h1></div><Spinner /></Page>
   return (
@@ -120,17 +104,21 @@ export function CompanyScreen({ id, label }: { id: number; label?: string }) {
 
 function Page({ children }: { children: React.ReactNode }) {
   const { back } = useApp()
+  const ready = useTmdbReady()
   useT()
   return (
     <div className="page people">
       <button className="back-btn" onClick={back}><ArrowLeft size={18} />{t('common.back')}</button>
       <div className="pad">{children}</div>
-      <p className="tmdb-credit">{tr('people.data', { tmdb: <button className="link" onClick={() => api.openLink('tmdb')}>TMDB</button> })} {t('common.tmdbDisclaimer')}</p>
+      {ready !== null && <p className="tmdb-credit">
+        {tr('people.data', { source: <button className="link" onClick={() => api.openLink(ready ? 'tmdb' : 'wikidata')}>{ready ? 'TMDB' : 'Wikidata'}</button> })}
+        {ready && <> {t('common.tmdbDisclaimer')}</>}
+      </p>}
     </div>
   )
 }
 
-/** Titres de TMDB retrouvés dans le catalogue, groupés : films, séries, réalisations. */
+/** Titres retrouvés dans le catalogue, groupés : films, séries, réalisations. */
 function Credits({ name, works, studio }: { name: string; works: TmdbWork[]; studio?: boolean }) {
   const { catalog, allowed } = useApp()
   useT()

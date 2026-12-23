@@ -224,6 +224,38 @@ test('recherche par titre anglais : « The Witness » trouve « Le Témoin » gr
   await expect(page.locator('.search-section .poster', { hasText: 'LE TÉMOIN' })).toHaveCount(1)
 })
 
+test('sans aucun compte : titre anglais, studio et acteur trouvés dans la même recherche', async ({ page }) => {
+  await login(page)
+  await page.locator('.sidebar .nav-item').first().click() // Rechercher
+  const box = page.locator('.search-box input')
+  await box.fill('the witness')
+  await expect(page.locator('.search-section .poster', { hasText: 'LE TÉMOIN' }).first()).toBeVisible()
+  await box.fill('le témoin') // sans doublon
+  await expect(page.locator('.search-section .poster', { hasText: 'LE TÉMOIN' })).toHaveCount(1)
+  // studio
+  await box.fill('pixel lune')
+  await page.locator('.search-section .person-card.company', { hasText: 'Pixel Lune Animation' }).click()
+  await expect(page.getByRole('heading', { name: 'Pixel Lune Animation' })).toBeVisible()
+  await expect(page.locator('.people .poster').first()).toBeVisible()
+  await expect(page.locator('.tmdb-credit')).toHaveText('Données : Wikidata.')
+  // acteur
+  await page.getByRole('button', { name: 'Retour' }).first().click()
+  await page.locator('.search-box input').fill('léa martin')
+  await page.locator('.search-section .person-card', { hasText: 'Léa Martin' }).click()
+  await expect(page.getByRole('heading', { name: 'Léa Martin' })).toBeVisible()
+  await expect(page.locator('.people .poster').first()).toBeVisible()
+})
+
+test('Wikidata en panne : la recherche dans le catalogue marche toujours', async ({ page }) => {
+  await page.route('**/sparql?**', (r) => r.fulfill({ status: 429, headers: { 'retry-after': '60', 'access-control-allow-origin': '*' }, body: '' }))
+  await login(page)
+  await page.locator('.sidebar .nav-item').first().click() // Rechercher
+  await page.locator('.search-box input').fill('le témoin')
+  await expect(page.locator('.search-section .poster', { hasText: 'LE TÉMOIN' })).toHaveCount(1)
+  await page.locator('.search-box input').fill('zzqqxx')
+  await expect(page.getByText('Rien ne correspond à « zzqqxx ».')).toBeVisible()
+})
+
 test('une seule recherche : un nom de studio trouve le studio, sans onglet à choisir', async ({ page }) => {
   await login(page)
   await nav(page, 'Réglages')

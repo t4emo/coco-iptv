@@ -5,6 +5,7 @@ import { uuid } from './uuid'
 import { downloadUrl, nativePlayOptions, type NativePlayOptions } from './nativePlay'
 import { checkDownload, nextDownload, type DownloadItem, type DownloadRequest } from './downloads'
 import { tmdbClient } from './tmdbClient'
+import { wikidata } from './wikidata'
 import { cacheable, checkCall, LIST_ACTIONS, normalizeServer, youtubeId } from './xtream'
 import { isLocalHost } from './netguard'
 import { t } from './i18n'
@@ -83,7 +84,7 @@ interface NovaApi {
     set(patch: Partial<Pick<DisplayPrefs, 'auto' | 'scale'>>): Promise<DisplayPrefs>
     onChange(cb: (d: DisplayPrefs) => void): Unsub
   }
-  openLink(name: 'tmdbApi' | 'tmdbSignup' | 'tmdb'): Promise<void>
+  openLink(name: 'tmdbApi' | 'tmdbSignup' | 'tmdb' | 'wikidata'): Promise<void>
   openTrailer(id: string): Promise<void>
   /** Serveur maison (coco-sync) : envoi de la progression ; PC : par le processus principal (réseau local seulement) */
   homeSync?(base: string, key: string, body: SyncBody): Promise<{ reply?: unknown; error?: 'key' | 'network' }>
@@ -238,8 +239,9 @@ function demoApi(): NovaApi {
     const { password: _p, ...rest } = a
     return { ...rest, encrypted: true }
   }
+  const savedTmdbKey = async () => (await secret.get('tmdb')) ?? ls.get<string | null>('tmdbKey', null)
   const tmdbKey = async () => {
-    const k = (await secret.get('tmdb')) ?? ls.get<string | null>('tmdbKey', null)
+    const k = await savedTmdbKey()
     if (!k) throw new Error(t('errors.tmdbKeyMissing'))
     return k
   }
@@ -399,11 +401,12 @@ function demoApi(): NovaApi {
         else ls.set('tmdbKey', k)
       },
       clearKey: async () => { await secret.remove('tmdb'); ls.set('tmdbKey', null) },
-      searchPeople: async (q) => tmdbClient.searchPeople(await tmdbKey(), q),
-      searchTitles: async (q) => tmdbClient.searchTitles(await tmdbKey(), q),
-      person: async (id) => tmdbClient.person(await tmdbKey(), id),
-      searchCompanies: async (q) => tmdbClient.searchCompanies(await tmdbKey(), q),
-      company: async (id) => tmdbClient.company(await tmdbKey(), id),
+      // recherche : TMDB avec une clé, sinon Wikidata, sans compte
+      searchPeople: async (q) => { const k = await savedTmdbKey(); return k ? tmdbClient.searchPeople(k, q) : wikidata.searchPeople(q) },
+      searchTitles: async (q) => { const k = await savedTmdbKey(); return k ? tmdbClient.searchTitles(k, q) : wikidata.searchTitles(q) },
+      person: async (id) => { const k = await savedTmdbKey(); return k ? tmdbClient.person(k, id) : wikidata.person(id) },
+      searchCompanies: async (q) => { const k = await savedTmdbKey(); return k ? tmdbClient.searchCompanies(k, q) : wikidata.searchCompanies(q) },
+      company: async (id) => { const k = await savedTmdbKey(); return k ? tmdbClient.company(k, id) : wikidata.company(id) },
       genre: async (kind, id) => tmdbClient.genre(await tmdbKey(), kind, id),
       find: async (kind, title, year) => tmdbClient.find(await tmdbKey(), kind, title, year),
       details: async (kind, id) => tmdbClient.details(await tmdbKey(), kind, id),
@@ -414,7 +417,7 @@ function demoApi(): NovaApi {
       set: async (p) => ({ auto: p.auto ?? true, scale: p.scale ?? 1, factor: 1 }),
       onChange: () => () => {},
     },
-    openLink: async (name) => { window.open({ tmdbApi: 'https://www.themoviedb.org/settings/api', tmdbSignup: 'https://www.themoviedb.org/signup', tmdb: 'https://www.themoviedb.org' }[name], '_blank') },
+    openLink: async (name) => { window.open({ tmdbApi: 'https://www.themoviedb.org/settings/api', tmdbSignup: 'https://www.themoviedb.org/signup', tmdb: 'https://www.themoviedb.org', wikidata: 'https://www.wikidata.org' }[name], '_blank') },
     openTrailer: async (value) => {
       const id = youtubeId(value)
       if (!id) throw new Error(t('errors.badTrailer'))

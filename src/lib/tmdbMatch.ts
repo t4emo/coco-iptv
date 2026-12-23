@@ -55,6 +55,11 @@ function find<T>(w: TmdbWork, byId: Map<string, T[]>, byTitle: Map<string, Entry
       if (!y || !e.year || Math.abs(e.year - y) <= 1) out.add(e.item)
     }
   }
+  // titres étrangers : parfois très courants (« Hangover »), acceptés seulement si l'année le confirme
+  if (y) for (const t of new Set((w.aka || []).map(titleKey))) {
+    if (!t) continue
+    for (const e of byTitle.get(t) || []) if (e.year && Math.abs(e.year - y) <= 1) out.add(e.item)
+  }
   return [...out]
 }
 

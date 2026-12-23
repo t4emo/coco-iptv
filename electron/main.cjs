@@ -6,6 +6,7 @@ const crypto = require('node:crypto')
 const xtream = require('./xtream.cjs')
 const player = require('./player.cjs')
 const tmdb = require('./tmdb.cjs')
+const { wikidata } = require('./wikidata.cjs')
 const { accounts, kv, cache, secrets } = require('./store.cjs')
 const { isLocalHost, guardedFetch } = require('./netguard.cjs')
 const { createDownloads, validDir } = require('./downloads.cjs')
@@ -358,18 +359,20 @@ function registerIpc() {
     secrets.set('tmdb', k)
   })
   ipcMain2.handle('tmdb:clearKey', () => secrets.set('tmdb', null))
-  ipcMain2.handle('tmdb:searchPeople', (_e, q) => tmdb.searchPeople(tmdbKey(), q))
-  ipcMain2.handle('tmdb:searchTitles', (_e, q) => tmdb.searchTitles(tmdbKey(), q))
-  ipcMain2.handle('tmdb:person', (_e, id) => tmdb.person(tmdbKey(), id))
-  ipcMain2.handle('tmdb:searchCompanies', (_e, q) => tmdb.searchCompanies(tmdbKey(), q))
-  ipcMain2.handle('tmdb:company', (_e, id) => tmdb.company(tmdbKey(), id))
+  // recherche : TMDB avec une clé, sinon Wikidata, sans compte
+  const hasKey = () => !!secrets.get('tmdb')
+  ipcMain2.handle('tmdb:searchPeople', (_e, q) => (hasKey() ? tmdb.searchPeople(tmdbKey(), q) : wikidata.searchPeople(q)))
+  ipcMain2.handle('tmdb:searchTitles', (_e, q) => (hasKey() ? tmdb.searchTitles(tmdbKey(), q) : wikidata.searchTitles(q)))
+  ipcMain2.handle('tmdb:person', (_e, id) => (hasKey() ? tmdb.person(tmdbKey(), id) : wikidata.person(id)))
+  ipcMain2.handle('tmdb:searchCompanies', (_e, q) => (hasKey() ? tmdb.searchCompanies(tmdbKey(), q) : wikidata.searchCompanies(q)))
+  ipcMain2.handle('tmdb:company', (_e, id) => (hasKey() ? tmdb.company(tmdbKey(), id) : wikidata.company(id)))
   ipcMain2.handle('tmdb:genre', (_e, kind, id) => tmdb.genre(tmdbKey(), kind, id))
   ipcMain2.handle('tmdb:find', (_e, kind, title, year) => tmdb.find(tmdbKey(), kind, title, year))
   ipcMain2.handle('tmdb:details', (_e, kind, id) => tmdb.details(tmdbKey(), kind, id))
   ipcMain2.handle('tmdb:collection', (_e, id) => tmdb.collection(tmdbKey(), id))
 
   // liens externes : uniquement des adresses connues à l'avance
-  const LINKS = { tmdbApi: 'https://www.themoviedb.org/settings/api', tmdbSignup: 'https://www.themoviedb.org/signup', tmdb: 'https://www.themoviedb.org' }
+  const LINKS = { tmdbApi: 'https://www.themoviedb.org/settings/api', tmdbSignup: 'https://www.themoviedb.org/signup', tmdb: 'https://www.themoviedb.org', wikidata: 'https://www.wikidata.org' }
   ipcMain2.handle('open:link', (_e, name) => {
     if (!Object.hasOwn(LINKS, name)) throw new Error(t('unknownLink'))
     return shell.openExternal(LINKS[name])

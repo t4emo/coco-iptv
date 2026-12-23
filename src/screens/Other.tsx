@@ -65,7 +65,7 @@ export function Search() {
       r.series.push(...match(index.series, 40, near, new Set(r.series)))
     }
     // toujours rien : les titres qui ont au moins la moitié des mots importants, les plus proches d'abord
-    // (titre en anglais sans TMDB, mot en trop ou oublié…) ; ceux de TMDB, plus sûrs, passent devant
+    // (mot en trop ou oublié…) ; ceux de TMDB ou Wikidata, plus sûrs, passent devant
     if (!r.live.length && !r.vod.length && !r.series.length) {
       const best = <T,>(l: readonly (readonly [string, T])[], n: number) => {
         const hits: [number, T][] = []
@@ -106,12 +106,16 @@ export function Search() {
     series: found.series.map((x) => x.item).filter((x) => allowed(x.category_id, catalog.seriesCats)),
   })
 
-  // autres titres du même film, avec une clé TMDB : anglais, original… (« The Invite » trouve « L'Invitation »).
+  // sans clé TMDB, ces recherches passent par Wikidata (sans compte) : un peu plus de patience entre deux envois,
+  // Wikidata limite le nombre de demandes
+  const searchDelay = tmdbReady ? 400 : 700
+
+  // autres titres du même film : anglais, original… (« The Invite » trouve « L'Invitation »).
   // Si le titre cherché n'est pas dans la liste : les titres proches qui y sont (« Proches de Dune »).
   const [other, setOther] = useState<{ q: string; vod: VodStream[]; series: SeriesItem[] } | null>(null)
   const [near, setNear] = useState<{ q: string; title: string; vod: VodStream[]; series: SeriesItem[] } | null>(null)
   useEffect(() => {
-    if (!tmdbReady || norm(qt).length < 3) return
+    if (tmdbReady === null || norm(qt).length < 3) return
     let alive = true
     const timer = setTimeout(() => {
       api.tmdb.searchTitles(qt).then(async (works) => {
@@ -122,11 +126,11 @@ export function Search() {
         const want = titleKey(qt)
         const missing = works.slice(0, 3).find((w) => [w.title, w.original].some((x) => x && titleKey(x) === want)
           && !found.movies.some((m) => m.work.tmdb === w.tmdb) && !found.series.some((x) => x.work.tmdb === w.tmdb))
-        if (!missing || local?.vod.length || local?.series.length) return
+        if (!missing || !tmdbReady || local?.vod.length || local?.series.length) return
         const d = await api.tmdb.details(missing.kind as 'movie' | 'tv', missing.tmdb)
         if (alive) setNear({ q: qt, title: d.title || missing.title, ...keep(matchCatalog(d.similar, catalog)) })
-      }).catch(() => { if (alive) setOther({ q: qt, vod: [], series: [] }) }) // TMDB injoignable : le catalogue suffit
-    }, 400)
+      }).catch(() => { if (alive) setOther({ q: qt, vod: [], series: [] }) }) // injoignable : le catalogue suffit
+    }, searchDelay)
     return () => { alive = false; clearTimeout(timer) }
   }, [qt, tmdbReady, catalog, allowed]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -150,7 +154,7 @@ export function Search() {
   const [names, setNames] = useState<{ q: string; companies: TmdbCompanyHit[]; people: TmdbPersonHit[] } | null>(null)
   useEffect(() => {
     const words = norm(qt).split(/\s+/).filter(Boolean)
-    if (!tmdbReady || norm(qt).length < 3 || genre) return
+    if (tmdbReady === null || norm(qt).length < 3 || genre) return
     let alive = true
     const hasWords = (name: string) => { const n = norm(name); return words.every((w) => n.includes(w)) }
     const timer = setTimeout(() => {
@@ -165,14 +169,14 @@ export function Search() {
           .filter((c) => { const k = norm(c.name); if (seen.has(k)) return false; seen.add(k); return true }).slice(0, 4)
         setNames({ q: qt, companies: studios, people: people.filter((p) => hasWords(p.name)).slice(0, 6) })
       })
-    }, 400)
+    }, searchDelay)
     return () => { alive = false; clearTimeout(timer) }
   }, [qt, tmdbReady, genre])
   const found = names && names.q === qt ? names : null
   const genreHits = byGenre && byGenre.q === qt && genre ? byGenre : null
   const nearHits = near && near.q === qt && (near.vod.length || near.series.length) ? near : null
 
-  // résultats du catalogue d'abord, puis ceux trouvés grâce à TMDB (sans doublons)
+  // résultats du catalogue d'abord, puis ceux trouvés grâce à TMDB ou Wikidata (sans doublons)
   const res = useMemo(() => {
     if (!local || !other || other.q !== qt) return local
     const vods = new Set(local.vod.map((m) => m.stream_id))
@@ -189,7 +193,7 @@ export function Search() {
     + (found ? found.companies.length + found.people.length : 0)
     + (genreHits ? genreHits.vod.length + genreHits.series.length : 0)
     + (nearHits ? nearHits.vod.length + nearHits.series.length : 0) : 0
-  const waiting = tmdbReady && norm(qt).length >= 3 && other?.q !== qt
+  const waiting = norm(qt).length >= 3 && other?.q !== qt
   const genreName = genre ? t(genre.genre.name) : ''
   const catKind: Record<'movies' | 'series' | 'live', TKey> = { movies: 'common.movies', series: 'common.series', live: 'common.channels' }
 
@@ -211,7 +215,7 @@ export function Search() {
           </div>
         </section>
       )}
-      {/* TMDB cherche encore (titre en anglais…) : pas de « Aucun résultat » trop tôt */}
+      {/* TMDB ou Wikidata cherche encore (titre en anglais…) : pas de « Aucun résultat » trop tôt */}
       {res && total === 0 && waiting && <p className="muted search-note">{t('search.searching')}</p>}
       {res && total === 0 && !waiting && <Empty icon={<SearchIcon size={40} />} title={t('common.noResults')} text={t('search.noMatch', { q })} />}
       {/* ouvrir un résultat garde la recherche dans « Recherches récentes » */}

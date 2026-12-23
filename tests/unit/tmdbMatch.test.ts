@@ -37,4 +37,11 @@ describe('retrouver un titre TMDB dans le catalogue IPTV', () => {
     expect(r.movies).toEqual([])
     expect(r.series.map((s) => s.item.series_id)).toEqual([9])
   })
+
+  it('par un titre dans une autre langue, si l’année confirme', () => {
+    const c = catalog([movie(1, 'El Viaje de Chihiro (2001)'), movie(2, 'El Viaje de Chihiro'), movie(3, 'El Viaje de Chihiro (1988)')])
+    const w = work({ title: 'Le Voyage de Chihiro', original: '千と千尋の神隠し', year: '2001', aka: ['El viaje de Chihiro', '!!!'] })
+    expect(matchCatalog([w], c).movies.map((m) => m.item.stream_id)).toEqual([1])
+    expect(matchCatalog([{ ...w, year: '' }], c).movies).toEqual([])
+  })
 })

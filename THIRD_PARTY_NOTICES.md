@@ -24,5 +24,7 @@ les fichiers de fabrication `.github/workflows/`).
 
 ## Données
 
+La recherche sans compte utilise [Wikidata](https://www.wikidata.org), dont les données sont libres (CC0 1.0).
+
 Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB
 ([conditions d'utilisation](https://www.themoviedb.org/api-terms-of-use)). Chaque utilisateur utilise sa propre clé.

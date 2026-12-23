@@ -1,6 +1,6 @@
 // Tests de l'interface, comme un vrai utilisateur : npm run test:e2e
 // Un robot ouvre l'aperçu de l'app (même interface que sur PC et iPad) branché sur le faux serveur IPTV
-// (tools/mock-server.cjs, qui imite aussi TMDB). Quatre cas : écran PC, iPad, box TV à la télécommande et natel.
+// (tools/mock-server.cjs, qui imite aussi TMDB et Wikidata). Quatre cas : écran PC, iPad, box TV à la télécommande et natel.
 import { defineConfig } from '@playwright/test'
 
 // ports changeables (PW_MOCK_PORT / PW_WEB_PORT) pour lancer plusieurs copies du projet en même temps
@@ -30,7 +30,7 @@ export default defineConfig({
     },
     {
       command: `npx vite --port ${WEB} --strictPort`,
-      env: { VITE_TMDB_BASE: `http://localhost:${MOCK}/3` },
+      env: { VITE_TMDB_BASE: `http://localhost:${MOCK}/3`, VITE_WIKIDATA_BASE: `http://localhost:${MOCK}/sparql` },
       url: `http://localhost:${WEB}`,
       reuseExistingServer: !CI,
     },
