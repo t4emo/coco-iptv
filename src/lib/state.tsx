@@ -9,6 +9,7 @@ import { searchKey } from './spatialNav'
 import { useHomeSync, type SyncStatus } from './useHomeSync'
 import { remoteLaunchOpen } from './remoteState'
 import { deviceLanguage, normalizeLang, NO_SUBS } from './langs'
+import { adoptFavs, favList, toggleFavLog, type FavLog } from './homeSync'
 import { catLabel, episodeTitle, isAdult, listSignature, playerEpisodes, previousChannel, progressWithoutAdult, pruneProgress, resumeGroup, withoutAdult } from './utils'
 // « tx » : le nom « t » sert déjà à la cible de lecture plus bas
 import { t as tx, uiLanguage, type TKey } from './i18n'
@@ -29,8 +30,9 @@ export function loadedSettings(s: Partial<Settings>): Settings {
 }
 
 // hiddenResume : films et séries retirés de « Continuer à regarder », avec la date du retrait (lib/utils resumeList)
-interface UserData { favorites: string[]; progress: Record<string, Progress>; recentLive: number[]; hiddenResume: Record<string, number> }
-const EMPTY_USER: UserData = { favorites: [], progress: {}, recentLive: [], hiddenResume: {} }
+// favLog : dernier ajout ou retrait de chaque favori, partagé par le serveur maison ; favorites en est la liste affichée
+interface UserData { favorites: string[]; favLog: FavLog; progress: Record<string, Progress>; recentLive: number[]; hiddenResume: Record<string, number> }
+const EMPTY_USER: UserData = { favorites: [], favLog: {}, progress: {}, recentLive: [], hiddenResume: {} }
 const HIDDEN_MAX = 300
 
 // les titres terminés restent marqués « Vu » ; seules les positions de reprise sont oubliées, et les titres
@@ -215,6 +217,7 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
       if (s) setSettingsState(loadedSettings(s))
       const data = { ...EMPTY_USER, ...u }
       if (!data.hiddenResume || typeof data.hiddenResume !== 'object') data.hiddenResume = {}
+      data.favLog = adoptFavs(data.favorites, data.favLog && typeof data.favLog === 'object' ? data.favLog : {})
       // lecture interrompue brutalement (plantage, coupure, app fermée par Android pendant la pause) : on récupère
       // sa dernière position, celle reçue par l'app ou celle gardée par le lecteur d'Android, la plus récente
       const meta = saved && metas && typeof metas === 'object' ? metas[saved.sid] : undefined
@@ -225,7 +228,8 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
       data.progress = pruneProgress(data.progress)
       // fusion : un favori ou une chaîne lancée pendant le chargement n'est pas perdu
       setUser((cur) => (cur === EMPTY_USER ? data : {
-        favorites: [...new Set([...data.favorites, ...cur.favorites])],
+        favLog: { ...data.favLog, ...cur.favLog },
+        favorites: favList({ ...data.favLog, ...cur.favLog }),
         progress: { ...data.progress, ...cur.progress },
         recentLive: [...new Set([...cur.recentLive, ...data.recentLive])].slice(0, 20),
         hiddenResume: { ...data.hiddenResume, ...cur.hiddenResume },
@@ -238,7 +242,7 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
   }, [userKey, pendingKey, metasKey])
   useEffect(() => { if (loaded.current) api.store.set(userKey, user) }, [user, userKey])
 
-  // ---------- serveur maison : même « Continuer à regarder » sur tous les appareils ----------
+  // ---------- serveur maison : même « Continuer à regarder », « Ma liste » et favoris sur tous les appareils ----------
   const sync = useHomeSync({ account, url: settings.syncUrl, secret: settings.syncKey, user, setUser, ready })
   const syncProgress = useRef(sync.progress); syncProgress.current = sync.progress
   // retour sur l'Accueil : ce qui a été regardé ailleurs entre-temps
@@ -333,7 +337,7 @@ export function AppProvider(props: { account: Account; userInfo: UserInfo | null
   const removeRecentLive = useCallback((id: number) => setUser((u) => ({ ...u, recentLive: u.recentLive.filter((x) => x !== id) })), [])
 
   const toggleFav = useCallback((k: string) => {
-    setUser((u) => ({ ...u, favorites: u.favorites.includes(k) ? u.favorites.filter((x) => x !== k) : [k, ...u.favorites] }))
+    setUser((u) => { const favLog = toggleFavLog(u.favLog, k); return { ...u, favLog, favorites: favList(favLog) } })
   }, [])
 
   // ---------- catégories ----------

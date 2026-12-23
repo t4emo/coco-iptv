@@ -315,7 +315,7 @@ export const en: Record<keyof typeof fr, string> = {
 
   // ---------- clé TMDB
   'sync.title': 'Home server',
-  'sync.intro': 'Same “Continue watching” on all your devices at home.',
+  'sync.intro': 'Same “Continue watching”, “My list” and favorites on all your devices at home.',
   'sync.address': 'Address',
   'sync.key': 'Key',
   'sync.status': 'Status',

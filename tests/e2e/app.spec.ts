@@ -585,3 +585,49 @@ test('chargement : logo, nom et barre bien visibles sur la lueur brune', async (
   release()
   await expect(page.locator('.sidebar')).toBeVisible()
 })
+
+test('serveur maison : « Ma liste » et favoris passent d’un appareil à l’autre', async ({ browser }) => {
+  // faux coco-sync, partagé par les deux appareils : le dernier changement de chaque favori gagne
+  const SYNC = 'http://192.168.1.20:8790'
+  const favs: Record<string, { on: boolean; at: number }> = {}
+  let rev = 0
+  const device = async () => {
+    const ctx = await browser.newContext()
+    await ctx.route(`${SYNC}/v1/sync`, (r) => {
+      const body = r.request().postDataJSON() as { favorites: typeof favs }
+      for (const [k, f] of Object.entries(body.favorites)) if ((favs[k]?.at ?? 0) < f.at) { favs[k] = f; rev++ }
+      return r.fulfill({ json: { instance: 'essai', rev, progress: [], hidden: {}, favorites: favs }, headers: { 'Access-Control-Allow-Origin': '*' } })
+    })
+    const page = await ctx.newPage()
+    await login(page)
+    return page
+  }
+  const connect = async (page: Page) => {
+    await nav(page, 'Réglages')
+    const card = page.locator('section.card', { has: page.getByRole('heading', { name: 'Serveur maison' }) })
+    await card.getByRole('textbox').first().fill(SYNC)
+    await card.locator('input').nth(1).fill('cle-de-test-123')
+    await card.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(card.getByText(/Synchronisé à/)).toBeVisible()
+  }
+  const heart = (page: Page, n: number) => page.locator('.poster').nth(n).locator('.poster-fav')
+  const a = await device(), b = await device()
+  // chacun avait déjà sa liste avant le partage
+  await nav(a, 'Films'); await heart(a, 0).dispatchEvent('click')
+  await nav(b, 'Films'); await heart(b, 1).dispatchEvent('click')
+  await connect(a); await connect(b)
+  await nav(b, 'Ma liste')
+  await expect(b.locator('.poster')).toHaveCount(2)
+  // retour dans l'app sur le premier appareil : il reçoit le titre de l'autre
+  await a.reload()
+  await nav(a, 'Ma liste')
+  await expect(a.locator('.poster')).toHaveCount(2)
+  // retiré sur le premier : retiré aussi sur l'autre
+  await heart(a, 0).dispatchEvent('click')
+  await expect(a.locator('.poster')).toHaveCount(1)
+  await expect.poll(() => Object.values(favs).filter((f) => f.on).length).toBe(1)
+  await b.reload()
+  await nav(b, 'Ma liste')
+  await expect(b.locator('.poster')).toHaveCount(1)
+  await a.context().close(); await b.context().close()
+})

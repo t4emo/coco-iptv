@@ -1,7 +1,7 @@
 // Serveur maison : même « Continuer à regarder » sur tous les appareils (coco-sync sur le réseau de la maison).
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { checkReply, mergeRemote, syncBase, syncProfile } from '../../src/lib/homeSync'
+import { adoptFavs, checkReply, favList, favsToSend, mergeRemote, syncBase, syncProfile, toggleFavLog } from '../../src/lib/homeSync'
 import { resumeList } from '../../src/lib/utils'
 import type { Progress } from '../../src/types'
 
@@ -30,7 +30,7 @@ describe('Serveur maison : adresse et profil', () => {
 })
 
 describe('Serveur maison : fusion', () => {
-  const base = { favorites: [], recentLive: [], progress: { e1: ep('e1', 1000) }, hiddenResume: {} as Record<string, number> }
+  const base = { favorites: [] as string[], favLog: {}, recentLive: [], progress: { e1: ep('e1', 1000) }, hiddenResume: {} as Record<string, number> }
 
   it('la position la plus récente gagne', () => {
     const newer = mergeRemote(base, { progress: [ep('e1', 2000, 1500)], hidden: {} })
@@ -65,6 +65,55 @@ describe('Serveur maison : fusion', () => {
     const r = checkReply({ instance: 'x', rev: 3, progress: [ep('e1', 1), { key: 'bad' }, null], hidden: { s7: 4, bad: 'x' } })
     expect(r.progress.map((p) => p.key)).toEqual(['e1'])
     expect(r.hidden).toEqual({ s7: 4 })
+  })
+})
+
+describe('Serveur maison : « Ma liste » et favoris', () => {
+  const base = { favorites: [] as string[], favLog: {}, recentLive: [], progress: {}, hiddenResume: {} }
+  const remote = (favorites: Record<string, { on: boolean; at: number }>) => ({ progress: [], hidden: {}, favorites })
+
+  it('la liste d’avant garde son ordre, les nouveaux titres passent devant', () => {
+    const log = adoptFavs(['movie:3', 'series:1', 'live:9'], {})
+    expect(favList(log)).toEqual(['movie:3', 'series:1', 'live:9'])
+    expect(favList(toggleFavLog(log, 'movie:5', 1000))).toEqual(['movie:5', 'movie:3', 'series:1', 'live:9'])
+    expect(favList(toggleFavLog(log, 'series:1', 1000))).toEqual(['movie:3', 'live:9'])
+  })
+
+  it('un titre ajouté ailleurs arrive ici, un titre retiré ailleurs disparaît', () => {
+    const here = { ...base, favorites: ['movie:1'], favLog: { 'movie:1': { on: true, at: 1000 } } }
+    const u = mergeRemote(here, remote({ 'series:2': { on: true, at: 2000 }, 'movie:1': { on: false, at: 3000 } }))
+    expect(u.favorites).toEqual(['series:2'])
+  })
+
+  it('le dernier changement gagne', () => {
+    const here = { ...base, favorites: ['movie:1'], favLog: { 'movie:1': { on: true, at: 5000 } } }
+    expect(mergeRemote(here, remote({ 'movie:1': { on: false, at: 3000 } }))).toBe(here)
+  })
+
+  it('deux appareils avec chacun leur liste : tout est réuni, rien n’est perdu', () => {
+    const here = { ...base, favorites: ['movie:1', 'movie:2'], favLog: adoptFavs(['movie:1', 'movie:2'], {}) }
+    const u = mergeRemote(here, remote(adoptFavs(['series:8', 'movie:2'], {})))
+    expect([...u.favorites].sort()).toEqual(['movie:1', 'movie:2', 'series:8'])
+  })
+
+  it('un appui ici l’emporte même si l’horloge d’un autre appareil avance', () => {
+    const log = { 'movie:1': { on: true, at: 9000 } }
+    expect(toggleFavLog(log, 'movie:1', 1000)['movie:1']).toEqual({ on: false, at: 9001 })
+  })
+
+  it('premier partage : toute la liste part ; ensuite, seulement ce qui a changé', () => {
+    const log = { ...adoptFavs(['movie:1'], {}), 'movie:2': { on: true, at: 8000 } }
+    expect(Object.keys(favsToSend(log, 5000, false)).sort()).toEqual(['movie:1', 'movie:2'])
+    expect(Object.keys(favsToSend(log, 5000, true))).toEqual(['movie:2'])
+  })
+
+  it('réponse vérifiée ; un serveur maison pas encore à jour ne touche pas à la liste', () => {
+    const r = checkReply({ instance: 'x', rev: 1, progress: [], hidden: {}, favorites: { 'movie:1': { on: true, at: 5 }, '<b>': { on: true, at: 5 }, 'movie:2': { on: 'oui', at: 5 }, 'movie:3': null } })
+    expect(r.favorites).toEqual({ 'movie:1': { on: true, at: 5 } })
+    const old = checkReply({ instance: 'x', rev: 1, progress: [], hidden: {} })
+    expect(old.favorites).toBeUndefined()
+    const here = { ...base, favorites: ['movie:1'], favLog: adoptFavs(['movie:1'], {}) }
+    expect(mergeRemote(here, old)).toBe(here)
   })
 })
 

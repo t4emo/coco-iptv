@@ -1,17 +1,18 @@
-// Serveur maison : quand envoyer et recevoir la progression.
+// Serveur maison : quand envoyer et recevoir la progression, « Ma liste » et les favoris.
 // - à l'ouverture de l'app, au retour dans l'app et en revenant sur l'Accueil : on demande ce qui a changé ailleurs ;
 // - pendant une lecture : toutes les 2 minutes, et tout de suite à la pause ou quand l'app passe en arrière-plan ;
-// - quand « Continuer à regarder » change ici (lecteur fermé, « Retirer », « Effacer ») : quelques secondes après.
+// - quand « Continuer à regarder » ou un favori change ici (lecteur fermé, « Retirer », cœur, « Ma liste ») : quelques secondes après.
 // Rien n'est envoyé quand rien ne se passe. Serveur injoignable : tout reste sur l'appareil, envoyé au prochain essai.
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { api } from './api'
-import { mergeRemote, sendSync, syncBase, syncProfile } from './homeSync'
+import { favsToSend, mergeRemote, sendSync, syncBase, syncProfile, type FavLog } from './homeSync'
 import type { Account, Progress } from '../types'
 
 export type SyncStatus = { state: 'off' } | { state: 'busy' } | { state: 'ok'; at: number } | { state: 'error'; reason: 'key' | 'network' | 'address' }
-/** rev : dernière version reçue du serveur ; sent : heure du dernier envoi réussi (ce qui a changé après part au suivant) */
-interface Saved { base: string; instance?: string; rev: number; sent: number }
-type UserLike = { progress: Record<string, Progress>; hiddenResume: Record<string, number> }
+/** rev : dernière version reçue du serveur ; sent : heure du dernier envoi réussi (ce qui a changé après part au suivant) ;
+ *  favs : la liste entière a déjà été échangée avec ce serveur */
+interface Saved { base: string; instance?: string; rev: number; sent: number; favs?: boolean }
+type UserLike = { progress: Record<string, Progress>; hiddenResume: Record<string, number>; favorites: string[]; favLog: FavLog }
 
 export const SYNC_PLAYING_MS = 2 * 60 * 1000
 const CHANGE_DELAY_MS = 3000
@@ -46,15 +47,19 @@ export function useHomeSync<U extends UserLike>(o: { account: Account; url: stri
       const progress = Object.values(u.progress).filter((p) => p.updated >= st!.sent)
       if (extra && (u.progress[extra.key]?.updated ?? -1) < extra.updated) progress.push(extra)
       const hidden = Object.fromEntries(Object.entries(u.hiddenResume).filter(([, ts]) => ts >= st!.sent))
-      const reply = await sendSync(base, secret, { profile, since: st.rev, instance: st.instance, progress, hidden })
+      const reply = await sendSync(base, secret, { profile, since: st.rev, instance: st.instance, progress, hidden, favorites: favsToSend(u.favLog, st.sent, !!st.favs) })
       // serveur remis à zéro (ou autre serveur) : tout est renvoyé au prochain passage
       const reset = !!st.instance && st.instance !== reply.instance
-      st = { base, instance: reply.instance, rev: reply.rev, sent: reset ? 0 : snap }
+      // premier échange de la liste (app ou serveur tout juste mis à jour) : on redemande tout une fois, les favoris
+      // des autres appareils ont pu arriver avant la dernière version connue ici
+      const first = !!reply.favorites && !st.favs
+      const all = first && st.rev > 0
+      st = { base, instance: reply.instance, rev: all ? 0 : reply.rev, sent: reset ? 0 : snap, favs: !reset && (st.favs || first) }
       saved.current = st
       void api.store.set(storeKey, st)
       setUser((cur) => { const n = mergeRemote(cur, reply); if (n !== cur) merged.current = n; return n })
       setStatus({ state: 'ok', at: Date.now() })
-      if (reset) again.current = { extra: again.current?.extra }
+      if (reset || all) again.current = { extra: again.current?.extra }
     } catch (e) {
       setStatus({ state: 'error', reason: (e as Error)?.message === 'key' ? 'key' : 'network' })
     } finally {
@@ -76,10 +81,10 @@ export function useHomeSync<U extends UserLike>(o: { account: Account; url: stri
   // changement ici (pas celui qui vient du serveur) : envoyé quelques secondes après
   useEffect(() => {
     if (!ready || !on) return
-    if (merged.current && merged.current.progress === user.progress && merged.current.hiddenResume === user.hiddenResume) return
+    if (merged.current && merged.current.progress === user.progress && merged.current.hiddenResume === user.hiddenResume && merged.current.favLog === user.favLog) return
     const t = setTimeout(() => void run(), CHANGE_DELAY_MS)
     return () => clearTimeout(t)
-  }, [user.progress, user.hiddenResume]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user.progress, user.hiddenResume, user.favLog]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Demande ce qui a changé ailleurs (pas plus d'une fois toutes les 20 s). */
   const pull = useCallback(() => {

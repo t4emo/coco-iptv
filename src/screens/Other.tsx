@@ -623,7 +623,7 @@ function TmdbCard() {
   )
 }
 
-/** Serveur maison (coco-sync, sur le réseau de la maison) : même « Continuer à regarder » sur tous les appareils. */
+/** serveur maison (coco-sync, sur le réseau de la maison) : mêmes reprises, « Ma liste » et favoris sur tous les appareils. */
 function SyncCard() {
   const { settings, setSettings, homeSync } = useApp()
   const [url, setUrl] = useState(settings.syncUrl)

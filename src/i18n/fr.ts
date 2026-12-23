@@ -313,7 +313,7 @@ export const fr = {
 
   // ---------- clé TMDB
   'sync.title': 'Serveur maison',
-  'sync.intro': 'Même « Continuer à regarder » sur tous tes appareils de la maison.',
+  'sync.intro': 'Mêmes reprises, « Ma liste » et favoris sur tous tes appareils de la maison.',
   'sync.address': 'Adresse',
   'sync.key': 'Clé',
   'sync.status': 'État',
