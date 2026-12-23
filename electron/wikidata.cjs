@@ -7,7 +7,8 @@ const { t, getLang } = require('./i18n.cjs')
 
 // en développement, le faux serveur peut remplacer Wikidata (NOVA_WIKIDATA_BASE) ; jamais dans l'application installée
 const BASE = (!require('electron').app.isPackaged && process.env.NOVA_WIKIDATA_BASE) || 'https://query.wikidata.org/sparql'
-const AGENT = 'Mozilla/5.0 (compatible; IPTV player)'
+// Wikimedia demande aux applications de donner une page de contact ; sinon, une dizaine de recherches par minute seulement
+const AGENT = 'CocoIPTV/1.0 (https://github.com/t4emo/coco-iptv)'
 const MAX_BYTES = 8 * 1024 * 1024
 const TTL = 24 * 3600 * 1000
 const MAX_WORKS = 400 // titres d'un acteur ou d'un studio, les plus connus d'abord

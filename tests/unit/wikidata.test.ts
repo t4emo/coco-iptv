@@ -181,3 +181,10 @@ it('PC et tablettes envoient exactement les mêmes requêtes', async () => {
   expect(sent).toHaveLength(6)
   expect(sent.slice(0, 3)).toEqual(sent.slice(3))
 })
+
+it('PC : se présente avec la page publique du projet (règle de Wikimedia), et rien d\'autre', async () => {
+  fake(HANGOVER)
+  await pc.createWikidata().searchTitles('the hangover')
+  const init = vi.mocked(fetch).mock.calls[0][1] as RequestInit
+  expect(init.headers).toEqual({ Accept: 'application/sparql-results+json', 'User-Agent': 'CocoIPTV/1.0 (https://github.com/t4emo/coco-iptv)' })
+})

@@ -13,7 +13,7 @@ Coco IPTV est un lecteur. Il ne fournit aucune chaîne, aucun film ni aucune sé
 ## À qui Coco IPTV se connecte
 
 - **Votre serveur IPTV**, pour la liste des chaînes, films et séries, et pour la lecture.
-- **Wikidata** (la base libre de Wikipédia), quand vous faites une recherche ou ouvrez la page d'un acteur ou d'un studio, si vous n'avez pas mis de clé TMDB. Wikidata reçoit les mots recherchés et, comme tout site, votre adresse IP, jamais les informations de votre serveur.
+- **Wikidata** (la base libre de Wikipédia), quand vous faites une recherche ou ouvrez la page d'un acteur ou d'un studio, si vous n'avez pas mis de clé TMDB. Wikidata reçoit les mots recherchés et, comme tout site, votre adresse IP, jamais les informations de votre serveur. Sur PC, l'application donne aussi son nom et l'adresse de sa page GitHub, comme Wikidata le demande.
 - **TMDB** (The Movie Database), seulement si vous y avez mis votre clé. TMDB reçoit les titres recherchés, jamais les informations de votre serveur.
 - **YouTube**, seulement quand vous ouvrez une bande-annonce : elle s'ouvre dans votre navigateur.
 - **Chromecast ou télé du réseau**, seulement si vous lancez une diffusion.
@@ -42,7 +42,7 @@ Coco IPTV is a player only. It provides no channels, movies or series, and only 
 - **Stored only on your device:** your server address, username and password (the password is encrypted by the operating system), favorites, playback positions, settings and the optional TMDB key.
 - **Connections:**
   - your IPTV server;
-  - Wikidata (Wikipedia's free database), when you search or open an actor or studio page without a TMDB key (it receives the words you search for and, like any site, your IP address, never your server details);
+  - Wikidata (Wikipedia's free database), when you search or open an actor or studio page without a TMDB key (it receives the words you search for and, like any site, your IP address, never your server details; on PC the app also gives its name and its GitHub page address, as Wikidata asks);
   - TMDB, only if you added your key (it only receives the titles you search for);
   - YouTube, only when you open a trailer in your browser;
   - your TV or Chromecast, only when you cast;
