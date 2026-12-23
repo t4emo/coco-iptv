@@ -42,7 +42,9 @@ export function pickTier(m: PerfMetrics): Tier {
   if (m.device === 'tv') return coresKnown && cores! <= 4 ? 'light' : 'normal'
   if (!okFrames) return 'normal'
   if (memoryGb != null && memoryGb < 4) return 'normal'
-  if (m.platform === 'ios') return m.device === 'phone' ? 'normal' : 'rich'
+  // iPad, iPhone : jamais « riche ». Les flous de chaque affiche (note, cœur) sont recalculés à chaque image pendant
+  // le défilement au doigt, qui accroche même sur un iPad puissant
+  if (m.platform === 'ios') return 'normal'
   if (m.platform === 'electron' || m.device === 'desktop') return !coresKnown || cores! >= 6 ? 'rich' : 'normal'
   // Android (tablette, téléphone) : riche seulement pour un appareil haut de gamme
   return coresKnown && cores! >= 8 && memoryGb != null && memoryGb >= 6 ? 'rich' : 'normal'
@@ -74,9 +76,10 @@ const PARAMS: Record<Tier, PerfParams> = {
 const TV_MAX: PerfParams = { overscanRows: 2, gridStep: 40, heroCount: 6, heroKeepPrev: true, rowItems: 30, homeCats: [2, 1], tmdbPoster: 'w342' }
 
 /** Réglages d'un niveau ; sur une box TV, jamais plus lourds que le mode TV d'avant. */
-export function tierParams(tier: Tier, tv: boolean): PerfParams {
+export function tierParams(tier: Tier, tv: boolean, touch = false): PerfParams {
   const p = PARAMS[tier]
-  if (!tv) return p
+  // au doigt, un geste rapide traverse plusieurs rangées d'un coup : plus d'avance, sinon des cases vides passent
+  if (!tv) return touch && tier !== 'light' ? { ...p, overscanRows: 4 } : p
   return {
     overscanRows: Math.min(p.overscanRows, TV_MAX.overscanRows),
     gridStep: Math.min(p.gridStep, TV_MAX.gridStep),
@@ -106,18 +109,20 @@ export function medianFrame(intervals: number[]): number | undefined {
 const CACHE_KEY = 'nova.perf'
 const REMEASURE_MS = 3 * 24 * 3600e3 // nouvelle mesure tous les 3 jours
 
-interface Cached { v: 1; tier: Tier; metrics: PerfMetrics; t: number }
+// v 2 : l'iPad passe de « riche » à « normal », l'ancien niveau gardé est oublié
+interface Cached { v: 2; tier: Tier; metrics: PerfMetrics; t: number }
 
 const read = <T,>(k: string): T | null => { try { const s = localStorage.getItem(k); return s ? JSON.parse(s) as T : null } catch { return null } }
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* simple confort */ } }
 
 interface State { tier: Tier; params: PerfParams; metrics: PerfMetrics | null }
 let tv = false
+let touch = false
 let state: State = { tier: 'normal', params: PARAMS.normal, metrics: null }
 const listeners = new Set<() => void>()
 
 function apply(tier: Tier, metrics: PerfMetrics | null) {
-  state = { tier, params: tierParams(tier, tv), metrics }
+  state = { tier, params: tierParams(tier, tv, touch), metrics }
   const cl = document.documentElement.classList
   cl.remove('perf-light', 'perf-normal', 'perf-rich')
   cl.add(`perf-${tier}`)
@@ -149,16 +154,17 @@ function staticMetrics(device: DeviceKind, platform: PerfMetrics['platform']): P
 /** Au démarrage (avant le premier rendu) : applique le niveau gardé, ou une première estimation puis la mesure. */
 export function initPerf(o: { tv: boolean; device: DeviceKind; platform: PerfMetrics['platform'] }) {
   tv = o.tv
+  touch = o.device === 'tablet' || o.device === 'phone'
   // ancien choix manuel (Réglages → Fluidité, retiré) : oublié
   try { localStorage.removeItem('nova.perfMode') } catch { /* simple confort */ }
   const cached = read<Cached>(CACHE_KEY)
-  const valid = cached?.v === 1 && cached.metrics?.device === o.device && ['light', 'normal', 'rich'].includes(cached.tier)
+  const valid = cached?.v === 2 && cached.metrics?.device === o.device && ['light', 'normal', 'rich'].includes(cached.tier)
   if (valid) apply(cached!.tier, cached!.metrics)
   else apply(pickTier(staticMetrics(o.device, o.platform)), null)
   const measure = async () => {
     const metrics = { ...staticMetrics(o.device, o.platform), frameMs: await measureFrames() }
     const tier = pickTier(metrics)
-    write(CACHE_KEY, { v: 1, tier, metrics, t: Date.now() } satisfies Cached)
+    write(CACHE_KEY, { v: 2, tier, metrics, t: Date.now() } satisfies Cached)
     console.info(`Coco IPTV perf: ${tier} ${JSON.stringify(metrics)}`)
     return { tier, metrics }
   }

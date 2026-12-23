@@ -97,7 +97,8 @@ export function keepImage(url: string) {
 // affiches déjà lues depuis le cache, gardées en mémoire (adresse blob:) : en revenant sur une rangée ou une
 // grille, elles s'affichent tout de suite, sans nouvelle lecture ni case vide
 const urls = new Map<string, string>()
-const MAX_URLS = 150
+// (l'accueil en montre environ 200 : en dessous, des affiches déjà lues étaient libérées puis retéléchargées en défilant)
+const MAX_URLS = 400
 
 /** Adresse en mémoire d'une affiche déjà lue, ou undefined. */
 export function memoryImage(url: string): string | undefined {
@@ -106,7 +107,7 @@ export function memoryImage(url: string): string | undefined {
   return u
 }
 
-/** Garde l'affiche lue en mémoire (les plus anciennes sont libérées au-delà de 150). */
+/** Garde l'affiche lue en mémoire (les plus anciennes sont libérées au-delà de 400). */
 export function rememberImage(url: string, blob: Blob): string {
   const known = urls.get(url)
   if (known) return known

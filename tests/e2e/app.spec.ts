@@ -657,6 +657,7 @@ test('accueil : Top 10 numéroté et rangées par catégorie, celle d’un titre
 
 test('barre du haut : entière et sans rien cacher, de la petite fenêtre au grand écran', async ({ page }) => {
   await login(page)
+  await expect(page.locator('.hero .btn.primary')).toBeVisible() // le film à la une arrive du serveur, après les rangées
   for (const [width, height] of [[760, 560], [768, 1024], [1000, 700], [1440, 900]]) {
     await page.setViewportSize({ width, height })
     const bar = (await page.locator('.sidebar').boundingBox())!

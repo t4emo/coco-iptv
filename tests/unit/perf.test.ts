@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { medianFrame, pickTier, sizedPoster, tierParams } from '../../src/lib/perf'
 import { lruEvict, memoryImage, rememberImage } from '../../src/lib/imgCache'
@@ -16,9 +17,9 @@ describe('fluidité : niveau selon l’appareil', () => {
     expect(pickTier({ device: 'tv', platform: 'android', cores: 8, memoryGb: 8, frameMs: 16.7 })).toBe('normal')
   })
 
-  it('PC et iPad puissants : riche ; tablette Android moyenne : normal', () => {
+  it('PC puissant : riche ; iPad et tablette moyenne : normal (défilement au doigt)', () => {
     expect(pickTier({ device: 'desktop', platform: 'electron', cores: 12, memoryGb: 8, frameMs: 16.7 })).toBe('rich')
-    expect(pickTier({ device: 'tablet', platform: 'ios', cores: 2, frameMs: 16.7 })).toBe('rich') // Safari annonce peu de cœurs
+    expect(pickTier({ device: 'tablet', platform: 'ios', cores: 2, frameMs: 16.7 })).toBe('normal') // 239 flous sur l'accueil : le défilement au doigt accrochait
     expect(pickTier({ device: 'tablet', platform: 'android', cores: 8, memoryGb: 4, frameMs: 16.7 })).toBe('normal')
     expect(pickTier({ device: 'tablet', platform: 'android', cores: 8, memoryGb: 8, frameMs: 16.7 })).toBe('rich')
   })
@@ -29,6 +30,17 @@ describe('fluidité : niveau selon l’appareil', () => {
     expect(rich.overscanRows).toBeLessThanOrEqual(2)
     expect(tierParams('light', true).tmdbPoster).toBe('w185')
     expect(tierParams('rich', false).gridStep).toBe(72)
+  })
+
+  it('au doigt, plus de rangées dessinées d’avance (un geste rapide n’arrive pas sur du vide)', () => {
+    expect(tierParams('normal', false, true).overscanRows).toBe(4)
+    expect(tierParams('normal', false).overscanRows).toBe(2)
+    expect(tierParams('light', false, true).overscanRows).toBe(1) // appareil modeste : inchangé
+  })
+
+  it('niveau « normal » : aucun flou d’arrière-plan', () => {
+    const css = readFileSync(new URL('../../src/styles.css', import.meta.url), 'utf8')
+    expect(css).toMatch(/\.perf-normal \*, \.perf-light \* \{ backdrop-filter: none !important; \}/)
   })
 
   it('affiches TMDB réduites au niveau léger, les autres intactes', () => {
@@ -63,13 +75,13 @@ describe('actualisation du catalogue en arrière-plan', () => {
 })
 
 describe('affiches gardées en mémoire', () => {
-  it('une affiche déjà lue revient tout de suite ; au-delà de 150, les plus anciennes sont libérées', () => {
+  it('une affiche déjà lue revient tout de suite ; au-delà de 400, les plus anciennes sont libérées', () => {
     const blob = new Blob(['x'], { type: 'image/png' })
     const first = rememberImage('https://a/0.jpg', blob)
     expect(memoryImage('https://a/0.jpg')).toBe(first)
     expect(rememberImage('https://a/0.jpg', blob)).toBe(first)
-    for (let i = 1; i <= 160; i++) rememberImage(`https://a/${i}.jpg`, blob)
+    for (let i = 1; i <= 410; i++) rememberImage(`https://a/${i}.jpg`, blob)
     expect(memoryImage('https://a/5.jpg')).toBeUndefined()
-    expect(memoryImage('https://a/160.jpg')).toBeDefined()
+    expect(memoryImage('https://a/410.jpg')).toBeDefined()
   })
 })

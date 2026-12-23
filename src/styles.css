@@ -659,6 +659,8 @@ input[type='range'] { accent-color: var(--accent); width: 100%; }
 .platform-mobile .toasts { bottom: calc(env(safe-area-inset-bottom) + 24px); }
 .platform-mobile body, .platform-mobile .screen { -webkit-tap-highlight-color: transparent; }
 .platform-mobile .poster-fav { opacity: 1; }
+/* défilement au doigt : pas de grande ombre floue à dessiner pour chaque affiche qui arrive */
+.platform-mobile .poster-art { box-shadow: none; }
 
 /* ============================================================ Android TV (télécommande) */
 .platform-tv :focus { outline: none; }
@@ -749,8 +751,8 @@ input[type='range'] { accent-color: var(--accent); width: 100%; }
 .perf-normal .poster-badge, .perf-normal .poster-fav, .perf-light .poster-badge, .perf-light .poster-fav { backdrop-filter: none; background: rgba(0, 0, 0, 0.7); }
 .perf-normal .orb, .perf-normal .hero-bg.on .img img, .perf-normal .img.loading::after, .perf-normal .brand-mark.pulse { animation: none; }
 .perf-normal .orb { filter: blur(60px); }
+.perf-normal *, .perf-light * { backdrop-filter: none !important; }
 /* léger : comme le mode TV (aucun flou, aucune ombre large, aucune animation ni transition décorative) */
-.perf-light * { backdrop-filter: none !important; }
 .perf-light .orb, .perf-light .ch-glow { display: none; }
 .perf-light .screen, .perf-light .hero-content, .perf-light .detail-poster, .perf-light .detail-info,
 .perf-light .episode, .perf-light .search-section, .perf-light .ch-detail, .perf-light .login-card,

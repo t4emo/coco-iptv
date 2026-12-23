@@ -110,6 +110,7 @@ test('clavier de la box : majuscules et Valider', async ({ page }) => {
 
 test('accueil : un bouton est sélectionné d’office, la barre du haut s’atteint par la flèche du haut', async ({ page }) => {
   await login(page)
+  await expect(page.locator('.hero .btn.primary')).toBeVisible() // le film à la une arrive du serveur, après les rangées
   await expect.poll(async () => (await focused(page)).tag).toBe('BUTTON')
   // on entre dans le menu sur la rubrique en cours (comme sur Android TV), pas sur l'entrée à la même hauteur
   await expect.poll(async () => (await focused(page)).text).toBe('Lecture')
@@ -504,6 +505,7 @@ test('touche Retour : des affiches aux catégories, puis la barre, l\'Accueil, e
 
 test('accueil : Retour depuis une rangée du bas remonte en haut, sur la barre', async ({ page }) => {
   await login(page)
+  await expect(page.locator('.hero .btn.primary')).toBeVisible() // le film à la une arrive du serveur, après les rangées
   await goTo(page, 'ArrowDown', (f) => f.cls.includes('poster'), 10)
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown')
   const top = () => page.evaluate(() => document.querySelector('.screen:not([hidden])')!.scrollTop)
@@ -518,6 +520,7 @@ test('accueil : Retour depuis une rangée du bas remonte en haut, sur la barre',
 
 test('barre du haut : l’affiche sélectionnée n’est jamais cachée derrière', async ({ page }) => {
   await login(page)
+  await expect(page.locator('.hero .btn.primary')).toBeVisible() // le film à la une arrive du serveur, après les rangées
   for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowDown')
   for (let i = 0; i < 3; i++) {
     await page.keyboard.press('ArrowUp')

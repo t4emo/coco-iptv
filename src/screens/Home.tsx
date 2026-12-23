@@ -265,6 +265,8 @@ function Hero({ candidates }: { candidates: VodStream[] }) {
     // OK lancerait sinon un autre film que celui choisi
     const t = setInterval(() => {
       if (heroRef.current?.contains(document.activeElement)) return
+      // bandeau hors de l'écran : pas de grande image à décoder pendant qu'on fait défiler les rangées
+      if ((heroRef.current?.getBoundingClientRect().bottom ?? 1) <= 0) return
       setIdx((i) => (i + 1) % items.length)
     }, 9000)
     return () => clearInterval(t)
