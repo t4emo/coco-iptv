@@ -216,7 +216,8 @@ export function initSpatialNav() {
     if (changes.some(newScreen)) touched = false
     cancelAnimationFrame(pending)
     pending = requestAnimationFrame(() => {
-      if (touched && !nothingFocused()) return
+      // (bouton désactivé par son propre appui : la prochaine flèche repart de lui, on ne saute pas ailleurs)
+      if (touched && (!nothingFocused() || disabledStart())) return
       // fenêtre par-dessus l'écran (clavier, question de la télécommande) : la sélection y reste
       if (document.querySelector('.tv-keyboard, .tv-select-list, .remote-launch.ask')?.contains(document.activeElement)) return
       const el = startElement()

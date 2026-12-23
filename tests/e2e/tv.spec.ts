@@ -186,6 +186,9 @@ test('« Télécharger la saison » : la télécommande répond encore après', 
   await goTo(page, 'ArrowUp', (f) => f.cls.includes('season-dl'))
   await page.keyboard.press('Enter')
   await expect(page.locator('.season-dl')).toBeDisabled()
+  // le message affiché puis retiré change la page : la sélection ne doit pas sauter sur « Lecture »
+  await expect(page.getByText(/épisodes ajoutés/)).toBeVisible()
+  await expect(page.getByText(/épisodes ajoutés/)).toBeHidden({ timeout: 10000 })
   // la flèche repart de l'endroit où on était : vers le bas, le premier épisode
   await page.keyboard.press('ArrowDown')
   expect((await focused(page)).cls).toMatch(/episode|ep-dl/)
