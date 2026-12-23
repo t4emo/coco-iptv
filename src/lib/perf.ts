@@ -59,17 +59,19 @@ export interface PerfParams {
   heroKeepPrev: boolean
   /** titres par rangée de l'accueil */
   rowItems: number
+  /** rangées par catégorie sur l'accueil : films, séries */
+  homeCats: [number, number]
   /** taille des affiches TMDB (w185 : petite, w342 : normale) */
   tmdbPoster: 'w185' | 'w342'
 }
 
 const PARAMS: Record<Tier, PerfParams> = {
-  light: { overscanRows: 1, gridStep: 40, heroCount: 4, heroKeepPrev: false, rowItems: 20, tmdbPoster: 'w185' },
-  normal: { overscanRows: 2, gridStep: 60, heroCount: 6, heroKeepPrev: true, rowItems: 30, tmdbPoster: 'w342' },
-  rich: { overscanRows: 3, gridStep: 72, heroCount: 6, heroKeepPrev: true, rowItems: 30, tmdbPoster: 'w342' },
+  light: { overscanRows: 1, gridStep: 40, heroCount: 4, heroKeepPrev: false, rowItems: 20, homeCats: [2, 1], tmdbPoster: 'w185' },
+  normal: { overscanRows: 2, gridStep: 60, heroCount: 6, heroKeepPrev: true, rowItems: 30, homeCats: [3, 2], tmdbPoster: 'w342' },
+  rich: { overscanRows: 3, gridStep: 72, heroCount: 6, heroKeepPrev: true, rowItems: 30, homeCats: [3, 2], tmdbPoster: 'w342' },
 }
 // box TV : le réglage d'avant (paquets de 40, 6 films au bandeau, 30 par rangée) est le plus lourd permis
-const TV_MAX: PerfParams = { overscanRows: 2, gridStep: 40, heroCount: 6, heroKeepPrev: true, rowItems: 30, tmdbPoster: 'w342' }
+const TV_MAX: PerfParams = { overscanRows: 2, gridStep: 40, heroCount: 6, heroKeepPrev: true, rowItems: 30, homeCats: [2, 1], tmdbPoster: 'w342' }
 
 /** Réglages d'un niveau ; sur une box TV, jamais plus lourds que le mode TV d'avant. */
 export function tierParams(tier: Tier, tv: boolean): PerfParams {
@@ -81,6 +83,7 @@ export function tierParams(tier: Tier, tv: boolean): PerfParams {
     heroCount: Math.min(p.heroCount, TV_MAX.heroCount),
     heroKeepPrev: p.heroKeepPrev && TV_MAX.heroKeepPrev,
     rowItems: Math.min(p.rowItems, TV_MAX.rowItems),
+    homeCats: [Math.min(p.homeCats[0], TV_MAX.homeCats[0]), Math.min(p.homeCats[1], TV_MAX.homeCats[1])],
     tmdbPoster: p.tmdbPoster === 'w185' ? 'w185' : TV_MAX.tmdbPoster,
   }
 }

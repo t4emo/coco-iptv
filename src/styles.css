@@ -338,6 +338,59 @@ input[type='range'] { accent-color: var(--accent); width: 100%; }
 .channel-tile span { font-size: 12.5px; font-weight: 500; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
 .channel-tile:hover { background: var(--surface-2); transform: translateY(-4px); border-color: var(--border-2); }
 
+/* accueil : grande image, cartes larges, affiches sans badge ; le titre apparaît sur l'affiche choisie */
+.hero { height: min(84vh, 860px); }
+.hero-shade { background:
+  linear-gradient(90deg, rgba(10, 8, 6, 0.88) 0%, rgba(10, 8, 6, 0.5) 38%, rgba(10, 8, 6, 0) 68%),
+  linear-gradient(0deg, var(--bg) 0%, rgba(10, 8, 6, 0.72) 16%, rgba(10, 8, 6, 0) 46%); }
+.hero-content { padding-bottom: 150px; }
+.hero-content h1 { font-weight: 800; letter-spacing: -1px; line-height: 1.04; }
+.hero-dots { bottom: 160px; }
+.hero .btn.primary { background: #f5f2ee; color: #14100c; box-shadow: none; }
+.hero .btn.primary:hover:not(:disabled) { background: #fff; box-shadow: none; filter: none; }
+.hero .btn { height: 50px; border-radius: 10px; font-size: 15.5px; }
+.hero .btn.glass { border-color: transparent; }
+.hero .btn.round { width: 50px; border-radius: 50%; }
+.home-rows { margin-top: -118px; }
+.home .row { margin-bottom: 26px; }
+.home .row-head { justify-content: flex-start; gap: 16px; margin-bottom: 4px; }
+.home .row-head h2 { font-size: 21px; letter-spacing: -0.3px; }
+.home .row-head .link, .home .clear-btn { color: var(--muted); opacity: 0; transition: opacity 0.2s; }
+.home .row:hover .row-head .link, .home .row:hover .clear-btn, .home .row:focus-within .row-head .link, .home .row:focus-within .clear-btn, .home .clear-btn.armed { opacity: 1; }
+.home .row-track { gap: 12px; padding-top: 12px; padding-bottom: 8px; }
+.home .row-track .poster { position: relative; width: 184px; gap: 8px; }
+.home .poster-art { border-radius: 10px; box-shadow: none; }
+.home .poster:hover .poster-art, .home .poster:focus-visible .poster-art { transform: scale(1.045); box-shadow: 0 18px 40px -14px #000, 0 0 0 2px rgba(255, 255, 255, 0.85); }
+.home .poster-badge, .home .poster-sub, .home .poster-play { display: none; }
+.home .poster-fav { opacity: 0; }
+.home .poster:hover .poster-fav { opacity: 1; }
+.home .poster-title { color: transparent; font-size: 13px; transition: color 0.2s; }
+.home .poster:hover .poster-title, .home .poster:focus-visible .poster-title { color: var(--text); }
+.home .poster-lang { position: absolute; top: 8px; left: 8px; margin: 0; background: rgba(0, 0, 0, 0.72); }
+.home .resume { position: relative; width: 340px; }
+.home .resume-art { border-radius: 12px; }
+.home .resume:hover .resume-art { transform: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
+.resume-shade { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(0, 0, 0, 0.86) 0%, rgba(0, 0, 0, 0.35) 38%, transparent 62%); }
+.home .resume-play { background: none; }
+.home .resume-play svg { box-sizing: content-box; padding: 14px 13px 14px 15px; border-radius: 50%; background: rgba(0, 0, 0, 0.55); }
+.home .resume-meta { position: absolute; left: 16px; right: 16px; bottom: 16px; }
+.home .resume-title { font-size: 16px; font-weight: 700; }
+.home .resume-sub { color: rgba(255, 255, 255, 0.75); }
+.home .channel-tile { width: 176px; height: 99px; border-radius: 12px; border-color: transparent; background: var(--surface-2); }
+.home .channel-tile:hover { transform: none; background: var(--surface-3); }
+/* Top 10 : le rang en grand, l'affiche posée par-dessus */
+.top10-item { position: relative; display: flex; padding-left: 92px; }
+.top10-item + .top10-item { margin-left: 6px; }
+.top10-rank { position: absolute; left: 0; bottom: 18px; width: 128px; text-align: right; font-size: 218px; line-height: 0.8; font-weight: 900; letter-spacing: -18px; color: var(--bg); -webkit-text-stroke: 4px #6b6058; paint-order: stroke fill; pointer-events: none; font-variant-numeric: tabular-nums; }
+.top10-item:nth-child(10) { padding-left: 170px; }
+.top10-item:nth-child(10) .top10-rank { width: 206px; }
+/* au doigt, rien n'apparaît au survol : titre et « Tout voir » toujours visibles */
+@media (hover: none) {
+  .home .poster-title { color: var(--text-2); }
+  .home .row-head { justify-content: space-between; }
+  .home .row-head .link, .home .clear-btn { opacity: 1; }
+}
+
 /* ============================================================ TV en direct */
 .page.live { height: 100%; display: grid; grid-template-columns: 250px minmax(300px, 400px) 1fr; }
 .live-cats, .browse-cats { border-right: 1px solid var(--border); padding: 0 14px 20px 26px; overflow-y: auto; height: 100%; }
@@ -653,6 +706,30 @@ input[type='range'] { accent-color: var(--accent); width: 100%; }
 .platform-tv .hero-dots { bottom: 30px; }
 .platform-tv .people-grid, .platform-tv .people-head, .platform-tv .hero-bg.on .img img { animation: none; }
 .platform-tv .row-arrow svg { filter: none; }
+/* box TV : même accueil, à l'échelle de l'écran compact ; le titre s'affiche sous l'affiche sélectionnée */
+.platform-tv .hero { height: 66vh; }
+.platform-tv .hero-content { padding-bottom: 58px; }
+.platform-tv .hero-dots { bottom: 66px; }
+.platform-tv .hero .btn { height: 40px; font-size: 14px; }
+.platform-tv .hero .btn.round { width: 40px; }
+.platform-tv .home-rows { margin-top: -46px; }
+.platform-tv .home .row { margin-bottom: 14px; }
+.platform-tv .home .row-head { margin-bottom: 0; }
+.platform-tv .home .row-head h2 { font-size: 16px; }
+.platform-tv .home .row-track { gap: 12px; padding-top: 10px; }
+.platform-tv .home .row-track .poster { width: 116px; gap: 6px; }
+.platform-tv .home .poster:focus-visible .poster-art { transform: none; }
+.platform-tv .home .poster-title { font-size: 12px; transition: none; }
+.platform-tv .home .resume { width: 216px; }
+.platform-tv .home .resume-meta { left: 12px; right: 12px; bottom: 12px; }
+.platform-tv .home .resume-title { font-size: 14px; }
+.platform-tv .home .resume-remove-tv { opacity: 0; }
+.platform-tv .home .resume-item:focus-within .resume-remove-tv { opacity: 1; }
+.platform-tv .home .channel-tile { width: 128px; height: 76px; }
+.platform-tv .top10-item { padding-left: 56px; }
+.platform-tv .top10-item:nth-child(10) { padding-left: 100px; }
+.platform-tv .top10-rank { width: 80px; font-size: 136px; bottom: 22px; letter-spacing: -11px; -webkit-text-stroke-width: 3px; }
+.platform-tv .top10-item:nth-child(10) .top10-rank { width: 124px; }
 
 /* ============================================================ Fluidité (src/lib/perf.ts)
    Niveau choisi selon la puissance de l'appareil, ou dans Réglages → Fluidité. Une box TV garde en plus tous
@@ -819,6 +896,21 @@ input[type='range'] { accent-color: var(--accent); width: 100%; }
   .resume { width: 220px; }
   .channel-tile { width: 112px; height: 92px; gap: 8px; }
   .channel-tile .img.logo { width: 42px; height: 42px; }
+  .hero { height: 70vh; }
+  .hero-content { padding-bottom: 44px; }
+  .hero .btn { height: 46px; }
+  .hero .btn.round { width: 46px; }
+  .home-rows { margin-top: 0; }
+  .home .row { margin-bottom: 20px; }
+  .home .row-head h2 { font-size: 18px; }
+  .home .row-track { gap: 10px; padding-top: 6px; }
+  .home .row-track .poster { width: 116px; }
+  .home .resume { width: 264px; }
+  .home .channel-tile { width: 128px; height: 80px; }
+  .home .top10-item { padding-left: 54px; }
+  .home .top10-item:nth-child(10) { padding-left: 96px; }
+  .home .top10-rank { width: 78px; font-size: 132px; letter-spacing: -11px; -webkit-text-stroke-width: 3px; }
+  .home .top10-item:nth-child(10) .top10-rank { width: 122px; }
 
   /* --- affiches : pas d'effets de survol au doigt (ils restaient affichés après un toucher) */
   .poster { gap: 7px; }

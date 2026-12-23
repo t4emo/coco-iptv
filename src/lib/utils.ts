@@ -131,6 +131,21 @@ export function catLabel(name: string): { lang: string | null; label: string } {
   return { lang, label: label || raw.trim() }
 }
 
+/** Catégories montrées en rangées sur l'accueil : les plus regardées (used : nombre de titres commencés ou gardés par
+ *  catégorie), puis celles dans la langue de l'interface, dans l'ordre du serveur. Trop petites : laissées de côté. */
+export function homeCategories(items: readonly { category_id: string }[], cats: readonly { category_id: string; category_name: string }[],
+  used: ReadonlyMap<string, number>, lang: string, n: number, min = 8): { id: string; label: string }[] {
+  const size = new Map<string, number>()
+  for (const x of items) size.set(x.category_id, (size.get(x.category_id) || 0) + 1)
+  return cats.filter((c) => (size.get(c.category_id) || 0) >= min)
+    .map((c, i) => {
+      const { lang: l, label } = catLabel(c.category_name)
+      return { id: c.category_id, label, i, used: used.get(c.category_id) || 0, own: !l || l.toLowerCase() === lang ? 1 : 0 }
+    })
+    .sort((a, b) => b.used - a.used || b.own - a.own || a.i - b.i)
+    .slice(0, n).map(({ id, label }) => ({ id, label }))
+}
+
 /** Décode le texte EPG (base64 UTF-8) en texte brut. */
 function b64(s?: string) {
   if (!s) return ''

@@ -97,7 +97,7 @@ export function PosterCard(p: { title: string; year?: string; lang?: string; ima
 }
 
 /** Rangée horizontale avec flèches de défilement. */
-export function Row({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+export function Row({ title, action, className, children }: { title: string; action?: ReactNode; className?: string; children: ReactNode }) {
   const t = useT()
   const ref = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ start: true, end: false })
@@ -110,7 +110,7 @@ export function Row({ title, action, children }: { title: string; action?: React
   useEffect(update, [children])
   const scroll = (dir: number) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.85, behavior: 'smooth' })
   return (
-    <section className="row">
+    <section className={`row ${className || ''}`}>
       <div className="row-head"><h2>{title}</h2>{action}</div>
       <div className="row-wrap">
         {!edges.start && <button className="row-arrow left" onClick={() => scroll(-1)} aria-label={t('common.previous')}><ChevronLeft /></button>}

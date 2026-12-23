@@ -631,3 +631,25 @@ test('serveur maison : « Ma liste » et favoris passent d’un appareil à l’
   await expect(b.locator('.poster')).toHaveCount(1)
   await a.context().close(); await b.context().close()
 })
+
+test('accueil : Top 10 numéroté et rangées par catégorie, celle d’un titre gardé d’abord', async ({ page }) => {
+  await login(page)
+  const top = page.locator('.row.top10')
+  await expect(top.getByRole('heading', { name: 'Top 10 des mieux notés' })).toBeVisible()
+  await expect(top.locator('.top10-rank')).toHaveText(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'])
+  // un film d'une autre catégorie gardé dans « Ma liste » : sa catégorie passe devant les autres
+  const titles = () => page.locator('.home-rows .row h2').allTextContents()
+  const before = await titles()
+  const first = before[before.indexOf('Nouveaux épisodes de séries') + 1]
+  await nav(page, 'Films')
+  const cat = page.locator('.cat', { hasText: 'Thriller' }).first()
+  await cat.click()
+  await page.locator('.poster').first().locator('.poster-fav').dispatchEvent('click')
+  await nav(page, 'Accueil')
+  await expect.poll(async () => { const l = await titles(); return l[l.indexOf('Nouveaux épisodes de séries') + 1] }).toBe('Thriller')
+  expect(first).not.toBe('Thriller')
+  // « Tout voir » ouvre la catégorie
+  const row = page.locator('.home-rows .row', { has: page.getByRole('heading', { name: 'Thriller', exact: true }) })
+  await row.getByRole('button', { name: 'Tout voir' }).click()
+  await expect(page.locator('.cat.active, .cat[data-nav-current]').first()).toContainText('Thriller')
+})

@@ -3,9 +3,9 @@ import { Info, List, Play, Plus, Check, RotateCcw, Trash2, X } from 'lucide-reac
 import { api, isTV } from '../lib/api'
 import { useApp } from '../lib/state'
 import { tmdbArt, useTmdbArt, useTmdbReady } from '../lib/tmdb'
-import { addedAt, catLangs, episodeQueue, firstBackdrop, rating, ratingValue, remaining, resumeGroup, resumeList, resumePoint, splitTitle, topBy } from '../lib/utils'
+import { addedAt, catLangs, episodeQueue, firstBackdrop, homeCategories, rating, ratingValue, remaining, resumeGroup, resumeList, resumePoint, splitTitle, topBy } from '../lib/utils'
 import { Img, PosterCard, ProgressBar, Rating, Row } from '../components/ui'
-import { t, useT } from '../lib/i18n'
+import { t, uiLanguage, useT } from '../lib/i18n'
 import { usePerf } from '../lib/perf'
 import type { Progress, SeriesInfo, SeriesItem, VodInfo, VodStream } from '../types'
 
@@ -24,7 +24,7 @@ export function Home() {
   const heroPicks = useMemo(() => recentMovies.filter((m) => m.stream_icon).slice(0, params.heroCount), [recentMovies, params.heroCount])
   // un 10/10 tout rond vient d'une fiche mal remplie par le serveur (aucun vrai film n'a 10 de moyenne) :
   // sans ce tri, la rangée se remplit de titres inconnus notés 10
-  const topRated = useMemo(() => topBy(vod.filter((m) => { const r = ratingValue(m.rating); return r > 0 && r < 10 }), (m) => ratingValue(m.rating), n), [vod, n])
+  const topRated = useMemo(() => topBy(vod.filter((m) => { const r = ratingValue(m.rating); return r > 0 && r < 10 }), (m) => ratingValue(m.rating), 10), [vod])
 
   const resume = useMemo(() => resumeList(progress, hiddenResume), [progress, hiddenResume])
 
@@ -33,6 +33,26 @@ export function Home() {
   const seriesById = useMemo(() => new Map(series.map((x) => [`series:${x.series_id}`, x])), [series])
   const favMovies = useMemo(() => favorites.map((k) => vodById.get(k)).filter(Boolean) as VodStream[], [favorites, vodById])
   const favSeries = useMemo(() => favorites.map((k) => seriesById.get(k)).filter(Boolean) as SeriesItem[], [favorites, seriesById])
+  // rangées par catégorie : celles des titres commencés ou gardés dans « Ma liste » d'abord
+  const [movieCats, seriesCats] = params.homeCats
+  const lang = uiLanguage()
+  const catRows = useMemo(() => {
+    const used = new Map<string, number>()
+    const count = (c?: string) => { if (c) used.set(c, (used.get(c) || 0) + 1) }
+    const movies = new Set([...Object.values(progress).filter((p) => p.kind === 'movie').map((p) => `movie:${p.id}`), ...favorites])
+    const shows = new Set([...Object.values(progress).filter((p) => p.seriesId).map((p) => `series:${p.seriesId}`), ...favorites])
+    for (const k of movies) count(vodById.get(k)?.category_id)
+    const m = homeCategories(vod, catalog.vodCats, used, lang, movieCats)
+    used.clear()
+    for (const k of shows) count(seriesById.get(k)?.category_id)
+    const s = homeCategories(series, catalog.seriesCats, used, lang, seriesCats)
+    return [
+      ...m.map((c) => ({ ...c, kind: 'movies' as const, movies: topBy(vod.filter((x) => x.category_id === c.id), addedAt, 15), shows: [] as SeriesItem[] })),
+      ...s.map((c) => ({ ...c, kind: 'series' as const, label: /s.rie/i.test(c.label) ? c.label : t('home.seriesCategory', { name: c.label }), movies: [] as VodStream[], shows: topBy(series.filter((x) => x.category_id === c.id), addedAt, 15) })),
+    ]
+    // (la progression change toutes les quelques secondes pendant une lecture : on compte les titres, pas les positions)
+  }, [vod, series, vodById, seriesById, catalog, lang, movieCats, seriesCats, favorites, Object.keys(progress).length]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const channels = useMemo(() => recentLive.map((id) => catalog.live.find((c) => c.stream_id === id)).filter(Boolean).slice(0, 14), [recentLive, catalog.live])
 
   return (
@@ -58,14 +78,20 @@ export function Home() {
         <Row title={t('home.recentMovies')} action={<button className="link" onClick={() => root({ name: 'movies' })}>{t('common.seeAll')}</button>}>
           {recentMovies.map((m) => <MovieCard key={m.stream_id} m={m} />)}
         </Row>
+        {topRated.length > 0 && (
+          <Row title={t('home.topRated')} className="top10">
+            {topRated.map((m, i) => <div className="top10-item" key={m.stream_id}><span className="top10-rank" aria-hidden="true">{i + 1}</span><MovieCard m={m} /></div>)}
+          </Row>
+        )}
         <Row title={t('home.newEpisodes')} action={<button className="link" onClick={() => root({ name: 'series' })}>{t('common.seeAll')}</button>}>
           {recentSeries.map((s) => <SeriesCard key={s.series_id} s={s} />)}
         </Row>
-        {topRated.length > 0 && (
-          <Row title={t('home.topRated')}>
-            {topRated.map((m) => <MovieCard key={m.stream_id} m={m} />)}
+        {catRows.map((c) => (
+          <Row key={`${c.kind}${c.id}`} title={c.label} action={<button className="link" onClick={() => root({ name: c.kind, categoryId: c.id })}>{t('common.seeAll')}</button>}>
+            {c.movies.map((m) => <MovieCard key={m.stream_id} m={m} />)}
+            {c.shows.map((s) => <SeriesCard key={s.series_id} s={s} />)}
           </Row>
-        )}
+        ))}
       </div>
     </div>
   )
@@ -128,6 +154,15 @@ function ResumeCard({ p }: { p: Progress & { next?: boolean } }) {
     } finally { busy.current = false }
   }
   const remove = () => removeResume(resumeGroup(p))
+  // film : l'affiche en hauteur remplissait mal la carte large ; on prend l'image large de sa fiche quand elle existe
+  const [wide, setWide] = useState('')
+  useEffect(() => {
+    if (p.kind !== 'movie') return
+    let alive = true
+    api.xtream.call<VodInfo>(account.id, 'get_vod_info', { vod_id: Number(p.id) }, { cacheMs: 7 * 86400e3 })
+      .then((r) => { if (alive) setWide(firstBackdrop(r?.info?.backdrop_path)) }).catch(() => {})
+    return () => { alive = false }
+  }, [account.id, p.kind, p.id])
   // série : sa fiche (tous les épisodes) s'ouvre par le titre, un appui long, ou « Épisodes » sous la carte (box TV)
   const show = p.seriesId ? () => push({ name: 'show', id: p.seriesId! }) : undefined
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -149,7 +184,8 @@ function ResumeCard({ p }: { p: Progress & { next?: boolean } }) {
       <button className="resume" onClick={open} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onBlur={stopHold}
         onContextMenu={show && ((e) => { e.preventDefault(); show() })}>
         <div className="resume-art">
-          <Img src={p.image} alt={p.title} />
+          <Img src={wide || p.image} alt={p.title} onError={() => setWide('')} />
+          <div className="resume-shade" />
           <div className="resume-play"><Play size={20} fill="currentColor" /></div>
           {/* retire ce film ou cette série de la rangée (souris, toucher) */}
           {!isTV && <span role="button" tabIndex={-1} aria-label={t('home.removeResume')} title={t('home.removeResume')} className="resume-remove"
