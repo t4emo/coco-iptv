@@ -12,11 +12,18 @@ Une seule interface pour tous les appareils : on retrouve les mêmes écrans et 
 > aucun film ni aucune série. Chacun y entre l'adresse et les identifiants de **son propre abonnement**.
 > À utiliser uniquement avec des contenus auxquels vous avez légalement accès.
 
-![Accueil](docs/accueil.png)
+![Accueil, avec un film à la une et la barre de navigation en haut](docs/accueil.png)
 
-![Films](docs/films.png)
+| | |
+| --- | --- |
+| ![Films ajoutés récemment et Top 10](docs/accueil-rangees.png) | ![Fiche d'une série avec ses épisodes](docs/serie.png) |
+| ![Tous les films, par catégorie](docs/films.png) | ![TV en direct avec le programme](docs/tv-en-direct.png) |
 
-![TV en direct](docs/tv-en-direct.png)
+Sur téléphone, la navigation passe en bas :
+
+![Accueil et fiche d'une série sur un téléphone](docs/telephone.png)
+
+*Captures faites avec un serveur de démonstration : les films, séries et chaînes affichés sont inventés.*
 
 ## Télécharger
 
@@ -36,8 +43,9 @@ ou collez directement votre lien M3U `get.php?username=…&password=…`.
 
 **Pour regarder**
 
-- **Accueil** : film à la une, « Continuer à regarder » (avec l'épisode suivant d'une série), chaînes récentes,
-  Ma liste, ajouts récents, mieux notés.
+- **Accueil** : grande image du film à la une, « Continuer à regarder » (avec l'épisode suivant d'une série),
+  chaînes récentes, Ma liste, ajouts récents, Top 10 des mieux notés et rangées par catégorie.
+- **Barre de navigation en haut** sur ordinateur, tablette et télé, onglets en bas sur téléphone.
 - **Films et séries** : catégories rangées par langue quand le fournisseur les préfixe (« |FR| », « |EN| »…),
   tri, filtre, fiches avec saisons et épisodes.
 - **TV en direct** : chaînes avec le programme en cours et à venir, favoris, chaînes récentes.
@@ -67,7 +75,7 @@ ou collez directement votre lien M3U `get.php?username=…&password=…`.
 - Catégories adultes masquées si on le souhaite.
 - Le catalogue s'ouvre tout de suite, même quand le serveur répond lentement.
 - Un bandeau prévient quand le serveur IPTV ne répond plus.
-- Interface en français et en anglais, format téléphone avec onglets en bas.
+- Interface en français et en anglais.
 
 ### Recherche dans toutes les langues, sans compte
 

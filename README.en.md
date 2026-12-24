@@ -12,7 +12,18 @@ One interface for every device: the same screens and the same player everywhere.
 > Everyone enters the address and credentials of **their own subscription**.
 > Only use it with content you are legally allowed to access.
 
-![Home](docs/accueil.png)
+![Home, with a featured movie and the navigation bar at the top](docs/accueil.png)
+
+| | |
+| --- | --- |
+| ![Recently added movies and Top 10](docs/accueil-rangees.png) | ![Series page with its episodes](docs/serie.png) |
+| ![All movies, by category](docs/films.png) | ![Live TV with the program guide](docs/tv-en-direct.png) |
+
+On a phone, navigation moves to the bottom:
+
+![Home and a series page on a phone](docs/telephone.png)
+
+*Screenshots taken with a demo server: the movies, series and channels shown are made up.*
 
 ## Download
 
@@ -32,8 +43,9 @@ or paste your M3U link `get.php?username=…&password=…`.
 
 **Watching**
 
-- **Home**: featured movie, "Continue watching" (with the next episode of a series), recent channels,
-  My list, recently added, top rated.
+- **Home**: large picture of the featured movie, "Continue watching" (with the next episode of a series),
+  recent channels, My list, recently added, Top 10 by rating and rows by category.
+- **Navigation bar at the top** on computers, tablets and TVs, tabs at the bottom on phones.
 - **Movies and series**: categories grouped by language when the provider prefixes them ("|FR|", "|EN|"…),
   sorting, filter, pages with seasons and episodes.
 - **Live TV**: channels with the current and next programs, favorites, recent channels.
@@ -63,7 +75,7 @@ or paste your M3U link `get.php?username=…&password=…`.
 - Adult categories can be hidden.
 - The catalog opens instantly, even when the server is slow.
 - A banner tells you when the IPTV server stops answering.
-- Interface in French and English, phone layout with bottom tabs.
+- Interface in French and English.
 
 ### Search in any language, no account needed
 
